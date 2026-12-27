@@ -1,0 +1,148 @@
+package local.chunkrefresh;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.FileSystemException;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.EnumSet;
+import java.util.HexFormat;
+import java.util.Set;
+import java.util.function.Consumer;
+
+/** Carries out a confirmed plan. Runs at server start, before any world is loaded. */
+final class PendingUpdate {
+    enum Result { NOTHING_PENDING, SKIPPED_UNCHANGED, DONE_TRIM_ONLY, DONE_NEW_JAR, FAILED_PARTWAY }
+
+    private PendingUpdate() {}
+
+    static Result run(Path server, Path dataFolder, Consumer<String> log) {
+        Path file = Plan.file(dataFolder);
+        if (!Files.exists(file)) return Result.NOTHING_PENDING;
+        Plan plan;
+        try {
+            plan = Plan.load(file);
+            checkUnused(plan.world());
+            if (!plan.jar().isEmpty() && !sha256(dataFolder.resolve(plan.newJar())).equalsIgnoreCase(plan.sha256()))
+                throw new IOException("the downloaded Paper jar is damaged");
+            Chunks.findOverworld(plan.world());
+            if (plan.finishedBackup().isEmpty()) {
+                plan = plan.withBackup(backUp(server, plan.backups(), log));
+                plan.save(file);
+            }
+        } catch (IOException | RuntimeException e) {
+            log.accept("UPDATE CANCELLED, nothing was changed: " + e);
+            try {
+                Files.move(file, file.resolveSibling("cancelled.properties"), StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e2) {
+                log.accept("Delete " + file + " by hand, or the update is tried again at the next start.");
+            }
+            return Result.SKIPPED_UNCHANGED;
+        }
+        try {
+            Chunks.Dimension dim = Chunks.findOverworld(plan.world());
+            log.accept("Finding chunks to remove...");
+            Set<Long> kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), plan.keepMinutes(), plan.buffer(), log);
+            long[] n = Chunks.trim(dim, plan.centers(), plan.radius(), kept, true);
+            log.accept("Removed " + n[0] + " chunks, kept " + n[1] + ".");
+            if (!plan.jar().isEmpty()) {
+                Path jar = server.resolve(plan.jar());
+                Path tmp = jar.resolveSibling(jar.getFileName() + ".new");
+                Files.copy(dataFolder.resolve(plan.newJar()), tmp, StandardCopyOption.REPLACE_EXISTING);
+                Files.move(tmp, jar, StandardCopyOption.REPLACE_EXISTING);
+                log.accept("Installed " + plan.label() + " as " + plan.jar() + ".");
+            }
+            Files.move(file, file.resolveSibling("finished.properties"), StandardCopyOption.REPLACE_EXISTING);
+            if (!plan.newJar().isEmpty()) Files.deleteIfExists(dataFolder.resolve(plan.newJar()));
+            log.accept("Backup of the server before the update: " + plan.finishedBackup());
+            return plan.jar().isEmpty() ? Result.DONE_TRIM_ONLY : Result.DONE_NEW_JAR;
+        } catch (IOException | RuntimeException e) {
+            log.accept("UPDATE FAILED PARTWAY: " + e);
+            log.accept("The next start tries again. To give up, restore the backup: " + plan.finishedBackup());
+            return Result.FAILED_PARTWAY;
+        }
+    }
+
+    private static void checkUnused(Path world) throws IOException {
+        Path lock = world.resolve("session.lock");
+        if (!Files.exists(lock)) return;
+        try (FileChannel c = FileChannel.open(lock, StandardOpenOption.WRITE); FileLock l = c.tryLock()) {
+            if (l != null) return;
+        } catch (OverlappingFileLockException | FileSystemException e) {
+            throw new IOException("the world is in use", e);
+        }
+        throw new IOException("the world is in use by another server");
+    }
+
+    /** Copies the server folder. The copy only gets its final name once it is complete. */
+    private static Path backUp(Path server, Path backups, Consumer<String> log) throws IOException {
+        Files.createDirectories(backups);
+        long size = folderSize(server, backups);
+        if (Files.getFileStore(backups).getUsableSpace() < size * 1.1)
+            throw new IOException("not enough free disk space for a backup of " + gigabytes(size));
+        String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        Path partial = backups.resolve(name + "-incomplete");
+        log.accept("Backing up " + gigabytes(size) + ". Do not stop the server...");
+        walk(server, backups, new SimpleFileVisitor<>() {
+            @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
+                Files.createDirectories(partial.resolve(server.relativize(d)));
+                return FileVisitResult.CONTINUE;
+            }
+            @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
+                if (!Files.isRegularFile(f)) return FileVisitResult.CONTINUE;
+                Files.copy(f, partial.resolve(server.relativize(f)), StandardCopyOption.COPY_ATTRIBUTES);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        Path done = backups.resolve(name);
+        Files.move(partial, done);
+        log.accept("Backup finished: " + done);
+        return done;
+    }
+
+    static long folderSize(Path server, Path skip) throws IOException {
+        long[] n = {0};
+        walk(server, skip, new SimpleFileVisitor<>() {
+            @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) { n[0] += a.size(); return FileVisitResult.CONTINUE; }
+            // Files come and go while the server is running; this is also used for the preview.
+            @Override public FileVisitResult visitFileFailed(Path f, IOException e) { return FileVisitResult.CONTINUE; }
+        });
+        return n[0];
+    }
+
+    static String gigabytes(long bytes) { return String.format(java.util.Locale.ROOT, "%.1f GB", bytes / 1e9); }
+
+    private static void walk(Path root, Path skip, SimpleFileVisitor<Path> v) throws IOException {
+        Files.walkFileTree(root, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new SimpleFileVisitor<>() {
+            @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
+                return d.equals(skip) ? FileVisitResult.SKIP_SUBTREE : v.preVisitDirectory(d, a);
+            }
+            @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException { return v.visitFile(f, a); }
+            @Override public FileVisitResult visitFileFailed(Path f, IOException e) throws IOException { return v.visitFileFailed(f, e); }
+        });
+    }
+
+    static String sha256(Path file) throws IOException {
+        try (InputStream in = Files.newInputStream(file)) {
+            MessageDigest d = MessageDigest.getInstance("SHA-256");
+            byte[] b = new byte[1 << 16];
+            for (int n; (n = in.read(b)) > 0; ) d.update(b, 0, n);
+            return HexFormat.of().formatHex(d.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

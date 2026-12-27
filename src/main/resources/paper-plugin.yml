@@ -1,0 +1,10 @@
+name: ChunkRefresh
+version: ${project.version}
+main: local.chunkrefresh.ChunkRefresh
+bootstrapper: local.chunkrefresh.ChunkRefreshBootstrap
+api-version: '26.3'
+description: Updates Paper and regenerates chunks far from spawn.
+permissions:
+  chunkrefresh.use:
+    description: Allows updating the server and removing chunks.
+    default: op

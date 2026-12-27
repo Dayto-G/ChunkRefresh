@@ -1,0 +1,33 @@
+# Changes here apply at the next /chunkrefresh preview.
+
+# Everything within this many blocks of each center (see below) is kept.
+# /chunkrefresh preview <radius> overrides it for one update.
+radius: 1000
+
+# The centers, as "x,z". Leave empty to use the world spawn, plus any spawn found in other plugins' files.
+# /chunkrefresh preview <radius> <x> <z> overrides it for one update.
+# Example: centers: ["0,0", "5000,-200"]
+centers: []
+
+# With no centers set, also look for spawns saved by other plugins (EssentialsX and similar).
+find-plugin-spawns: true
+
+# Farther out, chunks where players spent at least this many minutes are kept too,
+# in case something is built there. 0 turns this off.
+keep-played-minutes: 5
+
+# How many chunks around each of those chunks are also kept.
+keep-buffer-chunks: 3
+
+# false: only remove chunks, do not touch the Paper jar.
+update-paper: true
+target-version: "26.4.1"
+
+# Accept a Paper build that PaperMC does not mark STABLE.
+allow-unstable: false
+
+# Where the full server backup goes. A relative path is inside the server folder.
+backup-folder: update-backups
+
+# How the plugin names itself to PaperMC. They ask for a contact link or email here.
+user-agent: "ChunkRefresh/1.0"
