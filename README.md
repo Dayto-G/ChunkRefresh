@@ -48,3 +48,7 @@ A build that took less time than that and is outside the radius **will be remove
 ## Build
 
 With JDK 25+ and Maven 3.9+: `mvn clean verify`. The JAR is created in `target/`.
+
+## Author
+
+Made by [Dayto-G](https://github.com/Dayto-G), who also makes [Spawnerino](https://github.com/Dayto-G/Spawnerino).
