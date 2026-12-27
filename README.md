@@ -6,7 +6,7 @@ Needs Paper 26.3 or newer, Java 25, and Linux.
 
 ## Use
 
-1. Put the JAR in `plugins/` and restart.
+1. [Download the latest JAR](https://github.com/Dayto-G/ChunkRefresh/releases/latest), put it in `plugins/` and restart.
 2. Run `/chunkrefresh preview`. It changes nothing and shows what would be kept, what would go, and which Paper build would be installed.
 3. Run `/chunkrefresh confirm`. It downloads Paper and saves the plan.
 4. Restart the server. Before the world opens, the plugin backs up the whole server folder, removes the chunks, replaces the Paper JAR and stops.
@@ -48,6 +48,8 @@ A build that took less time than that and is outside the radius **will be remove
 ## Build
 
 With JDK 25+ and Maven 3.9+: `mvn clean verify`. The JAR is created in `target/`.
+
+To publish a release, update `RELEASE-NOTES.md` and raise the version in `pom.xml` on `main`. GitHub Actions builds and publishes it.
 
 ## Author
 
