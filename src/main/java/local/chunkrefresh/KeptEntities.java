@@ -22,6 +22,7 @@ final class KeptEntities {
 
     private KeptEntities() {}
 
+    /** @param structures null to look only for animals and named mobs, not decorations */
     static List<Long> scan(Path file, int rx, int rz, double[][] centers, double radius, PlacedBlocks structures) throws IOException {
         List<Long> keep = new ArrayList<>();
         try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r")) {
@@ -47,7 +48,7 @@ final class KeptEntities {
         for (Object o : list) {
             if (!(o instanceof Map<?, ?> e)) continue;
             if (belongsToPlayer(e) || any(e.get("Passengers"), cx, cz, structures)) return true;
-            if (e.get("id") instanceof String id && DECORATION.matcher(id).matches() && e.get("Pos") instanceof List<?> p && p.size() == 3
+            if (structures != null && e.get("id") instanceof String id && DECORATION.matcher(id).matches() && e.get("Pos") instanceof List<?> p && p.size() == 3
                 && !structures.insideStructure(cx, cz, floor(p.get(0)), floor(p.get(1)), floor(p.get(2)))) return true;
         }
         return false;

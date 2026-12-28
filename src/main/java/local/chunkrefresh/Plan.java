@@ -26,9 +26,9 @@ record Plan(Path world, double[][] centers, double radius, Rules rules,
         p.setProperty("centers", Arrays.stream(centers).map(c -> Arrays.stream(c).mapToObj(Double::toString).collect(Collectors.joining(","))).collect(Collectors.joining(";")));
         p.setProperty("radius", Double.toString(radius));
         p.setProperty("keep-minutes", Double.toString(rules.minutes()));
-        p.setProperty("keep-placed", Boolean.toString(rules.placed()));
+        p.setProperty("keep-placed", rules.builds().name());
         p.setProperty("placed-buffer", Integer.toString(rules.placedBuffer()));
-        p.setProperty("keep-entities", Boolean.toString(rules.entities()));
+        p.setProperty("keep-entities", rules.entities().name());
         p.setProperty("buffer", Integer.toString(rules.buffer()));
         p.setProperty("backups", backups.toString());
         p.setProperty("jar", jar);
@@ -46,15 +46,19 @@ record Plan(Path world, double[][] centers, double radius, Rules rules,
         Properties p = new Properties();
         try (Reader r = Files.newBufferedReader(file)) { p.load(r); }
         try {
-            // The rules with a default are absent in plans confirmed with version 1.0.
+            // The rules with a default are absent in plans confirmed with version 1.0. Version 1.1 wrote true or false.
             Rules rules = new Rules(Double.parseDouble(get(p, "keep-minutes")), Integer.parseInt(get(p, "buffer")),
-                Boolean.parseBoolean(p.getProperty("keep-placed", "false")), Integer.parseInt(p.getProperty("placed-buffer", "0")),
-                Boolean.parseBoolean(p.getProperty("keep-entities", "false")));
+                Rules.Builds.valueOf(allOrNone(p.getProperty("keep-placed", "false"))), Integer.parseInt(p.getProperty("placed-buffer", "0")),
+                Rules.Entities.valueOf(allOrNone(p.getProperty("keep-entities", "false"))));
             return new Plan(Path.of(get(p, "world")), parseCenters(get(p, "centers")), Double.parseDouble(get(p, "radius")), rules,
                 Path.of(get(p, "backups")), get(p, "jar"), get(p, "new-jar"), get(p, "sha256"), get(p, "label"), get(p, "finished-backup"));
         } catch (IllegalArgumentException e) {
             throw new IOException("damaged " + file.getFileName(), e);
         }
+    }
+
+    private static String allOrNone(String value) {
+        return value.equals("true") ? "ALL" : value.equals("false") ? "NONE" : value;
     }
 
     private static double[][] parseCenters(String s) {

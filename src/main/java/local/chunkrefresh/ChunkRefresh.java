@@ -5,12 +5,15 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
@@ -39,15 +42,23 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
     @Override
     public Collection<String> suggest(CommandSourceStack source, String[] args) {
         String typed = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
-        if (args.length == 2 && args[0].equalsIgnoreCase("preview")) return List.of(getConfig().getString("radius", "1000"));
-        if (args.length == 3 && args[0].equalsIgnoreCase("preview")) return List.of("here");
+        if (args.length > 1 && args[0].equalsIgnoreCase("preview")) {
+            int skip = args.length > 2 && isLevel(args[1]) ? 1 : 0;
+            String last = args[args.length - 1].toLowerCase(Locale.ROOT);
+            if (args.length == 2) return Stream.concat(Rules.LEVELS.stream(), Stream.of(getConfig().getString("radius", "1000"))).filter(s -> s.startsWith(last)).toList();
+            if (args.length == 2 + skip) return List.of(getConfig().getString("radius", "1000"));
+            return args.length == 3 + skip ? List.of("here") : List.of();
+        }
         return args.length > 1 ? List.of() : ACTIONS.stream().filter(a -> a.startsWith(typed)).toList();
     }
 
     @Override
-    public void execute(CommandSourceStack source, String[] args) {
+    public void execute(CommandSourceStack source, String[] typed) {
         CommandSender to = source.getSender();
-        String action = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        String action = typed.length == 0 ? "" : typed[0].toLowerCase(Locale.ROOT);
+        String level = action.equals("preview") && typed.length > 1 && isLevel(typed[1]) ? typed[1].toLowerCase(Locale.ROOT) : null;
+        // Without the level, the other arguments are always in the same place.
+        String[] args = level == null ? typed : Stream.concat(Stream.of(typed[0]), Arrays.stream(typed).skip(2)).toArray(String[]::new);
         if (action.equals("preview") && args.length <= 4) {
             reloadConfig();
             double radius;
@@ -76,7 +87,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
                     if (getConfig().getBoolean("find-plugin-spawns", true))
                         spots.addAll(finder.find(getDataPath().toAbsolutePath().getParent(), Set.of("Spawnerino", "SimpleSpawn", getName())));
                 }
-                preview(to, folder, spots, r);
+                preview(to, folder, spots, r, level);
             });
         } else if (action.equals("keep") && args.length >= 2 || action.equals("unkeep") && args.length == 2) {
             editKeepList(source, action.equals("keep"), args);
@@ -88,7 +99,9 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
                 to.sendMessage(Files.deleteIfExists(Plan.file(getDataPath())) ? "The waiting update is cancelled." : "No update was waiting.");
             });
         } else {
-            to.sendMessage("/chunkrefresh preview [radius] [x z | here] - show what an update would do");
+            to.sendMessage("/chunkrefresh preview [level] [radius] [x z | here] - show what an update would do. Changes nothing");
+            to.sendMessage("The level says what stays outside the radius. Without one it is balanced, or your numbers in config.yml:");
+            Rules.LEVELS.forEach(l -> to.sendMessage("  " + Rules.describe(l)));
             to.sendMessage("/chunkrefresh keep <radius> [x z] - always keep an area, by default around you");
             to.sendMessage("/chunkrefresh keep list - show those areas");
             to.sendMessage("/chunkrefresh unkeep <number> - take one off the list");
@@ -96,6 +109,8 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             to.sendMessage("/chunkrefresh cancel - call it off");
         }
     }
+
+    private static boolean isLevel(String s) { return Rules.LEVELS.contains(s.toLowerCase(Locale.ROOT)); }
 
     /** Coordinates from the command, or else from config.yml. Empty means: use the spawns. */
     private List<SpawnFinder.Spot> chosenSpots(CommandSourceStack source, String[] args, World overworld) {
@@ -175,22 +190,28 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         });
     }
 
-    private void preview(CommandSender to, Path world, List<SpawnFinder.Spot> spots, double radius) throws IOException, InterruptedException {
+    private void preview(CommandSender to, Path world, List<SpawnFinder.Spot> spots, double radius, String level) throws IOException, InterruptedException {
         prepared = null;
         Path server = Path.of("").toAbsolutePath();
         if (!world.toRealPath().startsWith(server.toRealPath()))
             throw new IOException("the world is outside the server folder, so a backup would miss it: " + world);
         Rules rules = new Rules(Math.max(0, getConfig().getDouble("keep-played-minutes", 5)),
-            Math.clamp(getConfig().getInt("keep-buffer-chunks", 3), 0, 32), getConfig().getBoolean("keep-placed-blocks", true),
-            Math.clamp(getConfig().getInt("placed-blocks-buffer-chunks", 1), 0, 32), getConfig().getBoolean("keep-entities", true));
+            Math.clamp(getConfig().getInt("keep-buffer-chunks", 3), 0, 32),
+            !getConfig().getBoolean("keep-placed-blocks", true) ? Rules.Builds.NONE
+                : getConfig().getBoolean("keep-cave-torches", false) ? Rules.Builds.ALL : Rules.Builds.CLEAR,
+            Math.clamp(getConfig().getInt("placed-blocks-buffer-chunks", 1), 0, 32),
+            getConfig().getBoolean("keep-entities", true) ? Rules.Entities.ALL : Rules.Entities.NONE);
+        if (level != null) rules = Rules.of(level);
+        else if (!getConfig().contains("keep-cave-torches", true)) rules = rules.fromOldConfig();
         Path backups = server.resolve(getConfig().getString("backup-folder", "update-backups")).normalize();
         if (server.startsWith(backups)) throw new IOException("backup-folder cannot contain the server folder");
         Files.createDirectories(backups);
         if (!Files.isWritable(backups)) throw new IOException("cannot write to " + backups);
 
+        to.sendMessage("Level " + rules.describe());
         to.sendMessage("Scanning chunks, this can take a few minutes...");
         List<KeepList.Area> areas = KeepList.load(keepFile());
-        double[][] centers = java.util.stream.Stream.concat(spots.stream().map(s -> new double[] {s.x(), s.z()}),
+        double[][] centers = Stream.concat(spots.stream().map(s -> new double[] {s.x(), s.z()}),
             areas.stream().map(a -> new double[] {a.x(), a.z(), a.radius()})).toArray(double[][]::new);
         Chunks.Dimension dim = Chunks.findOverworld(world);
         int threads = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 4);   // leave cores for the players
@@ -200,25 +221,32 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             kept = Chunks.findProtected(dim, world, centers, radius, rules, threads, progress, to::sendMessage);
         }
         PreviewMap map = new PreviewMap();
-        double[][] chosen = java.util.Arrays.copyOf(centers, spots.size());
-        long[] n = Chunks.trim(dim, centers, radius, kept, false, (cx, cz, removed) -> map.add(cx, cz,
-            removed ? PreviewMap.Kind.REMOVED : Chunks.inside(cx, cz, chosen, radius) ? PreviewMap.Kind.NEAR
-                : kept.getOrDefault(Chunks.key(cx, cz), PreviewMap.Kind.LISTED)));
+        double[][] chosen = Arrays.copyOf(centers, spots.size());
+        Map<PreviewMap.Kind, Integer> counts = new EnumMap<>(PreviewMap.Kind.class);
+        long[] n = Chunks.trim(dim, centers, radius, kept, false, (cx, cz, removed) -> {
+            PreviewMap.Kind kind = removed ? PreviewMap.Kind.REMOVED : Chunks.inside(cx, cz, chosen, radius) ? PreviewMap.Kind.NEAR
+                : kept.getOrDefault(Chunks.key(cx, cz), PreviewMap.Kind.LISTED);
+            map.add(cx, cz, kind);
+            counts.merge(kind, 1, Integer::sum);
+        });
         to.sendMessage(String.format(Locale.ROOT, "Scan finished in %.1f seconds.", (System.nanoTime() - started) / 1e9));
         to.sendMessage(String.format(Locale.ROOT, "Keeping %.0f blocks around:", radius));
         spots.forEach(s -> to.sendMessage("  " + s.x() + ", " + s.z() + " (" + s.source() + ")"));
         areas.forEach(a -> to.sendMessage("  " + a + " from your keep list"));
         to.sendMessage("About " + n[0] + " overworld chunks would be removed and generated again, " + n[1] + " stay. Chunks not saved to disk yet are not counted.");
+        counts.remove(PreviewMap.Kind.REMOVED);
+        if (!counts.isEmpty()) to.sendMessage("Why they stay, in chunks:");
+        counts.forEach((kind, count) -> to.sendMessage("  " + kind.label.substring("KEPT: ".length()).toLowerCase(Locale.ROOT) + ": " + count));
         List<long[]> farAreas = Chunks.farAreas(kept.keySet(), centers, radius);
         if (!farAreas.isEmpty()) {
-            to.sendMessage(farAreas.size() + " far areas stay because of play time, building, pets, portals or players. Largest:");
+            to.sendMessage(farAreas.size() + " areas outside the radius stay. Largest:");
             farAreas.stream().limit(8).forEach(a -> to.sendMessage("  around " + a[1] + ", " + a[2] + " (" + a[0] + " chunks)"));
         }
 
         Path picture = getDataPath().resolve("preview-map.png");
         try {
             map.save(picture);
-            to.sendMessage("Map of what stays and goes: " + picture);
+            to.sendMessage("Map: " + picture + " (red is removed, the rest stays)");
         } catch (IOException e) {
             to.sendMessage("The map could not be saved: " + e.getMessage());   // the update does not need it
         }
@@ -236,11 +264,13 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             if (!build.stable() && !getConfig().getBoolean("allow-unstable", false))
                 throw new IOException("Paper " + target + " has no STABLE build yet. Wait, or set allow-unstable to true in config.yml.");
             to.sendMessage("Plugins are not updated. Check these for " + target + " support: " + String.join(", ",
-                java.util.Arrays.stream(getServer().getPluginManager().getPlugins()).filter(p -> p != this).map(Plugin::getName).toList()));
+                Arrays.stream(getServer().getPluginManager().getPlugins()).filter(p -> p != this).map(Plugin::getName).toList()));
         }
         to.sendMessage("Backup: " + PendingUpdate.gigabytes(PendingUpdate.folderSize(server, backups)) + " to " + backups);
         prepared = new Prepared(new Plan(world, centers, radius, rules, backups, jar, "", "",
             build == null ? "" : build.label(), ""), build);
+        to.sendMessage("Something red that should stay? Stand there, run /chunkrefresh keep 200 and preview again.");
+        to.sendMessage("Too much or too little stays? Try another level: /chunkrefresh preview " + String.join(" | ", Rules.LEVELS));
         to.sendMessage("Nothing has changed yet. To go ahead: /chunkrefresh confirm");
     }
 

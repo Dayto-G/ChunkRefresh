@@ -12,23 +12,30 @@ centers: []
 # With no centers set, also look for spawns saved by other plugins (EssentialsX and similar).
 find-plugin-spawns: true
 
-# Farther out, chunks where players spent at least this many minutes are kept too,
-# in case something is built there. 0 turns this off.
-keep-played-minutes: 5
+# The settings from here to keep-entities decide what stays farther out. They start as the balanced level.
+# A level in the command, such as "/chunkrefresh preview fresh", ignores them.
+
+# Chunks where players spent at least this many minutes are kept, in case something is built there. 0 turns this off.
+# The time also counts up to about 128 blocks away from the player, so low numbers keep a lot.
+keep-played-minutes: 120
 
 # How many chunks around each of those chunks are also kept. Also used for portals, pets and players.
-keep-buffer-chunks: 3
+keep-buffer-chunks: 1
 
-# Farther out, also keep chunks that players visited, however briefly, and that contain blocks people build with,
+# Also keep chunks that players visited, however briefly, and that contain blocks people build with,
 # such as torches, rails, paths, planks, cobblestone and chests. This saves roads and small builds.
 # Blocks inside generated villages, mineshafts and other structures do not count.
 # Chunks with a lit nether portal or an opened end portal are kept too.
 keep-placed-blocks: true
 
+# Also count torches, ladders, cobblestone, crafting tables and furnaces that have something above them, as in a cave,
+# and a single torch far from anything else. This keeps caves that people only explored.
+keep-cave-torches: false
+
 # How many chunks around those are also kept. Small, so one torch does not hold on to a lot of old terrain.
 placed-blocks-buffer-chunks: 1
 
-# Farther out, also keep chunks with pets, named, leashed or saddled mobs, item frames, paintings, armor stands,
+# Also keep chunks with pets, named, leashed or saddled mobs, item frames, paintings, armor stands,
 # chest boats and storage minecarts.
 keep-entities: true
 

@@ -22,7 +22,7 @@ final class BuiltChunksTest {
         data[index / 16] = 1L << index % 16 * 4;
         Map<String, Object> chunk = Map.of("sections", List.of(Map.of("Y", (byte) sectionY,
             "block_states", Map.of("palette", List.of("minecraft:air", block), "data", data))));
-        return new PlacedBlocks(folder).inChunk(chunk, 0, 0, visited);
+        return new PlacedBlocks(folder).inChunk(chunk, 0, 0, visited, Rules.Builds.ALL);
     }
 
     @Test void findsPlacedBlocksInEveryPaletteFormat() {
@@ -58,7 +58,34 @@ final class BuiltChunksTest {
         data[index / 16 - 16] = 2L << index % 16 * 4;
         Map<String, Object> chunk = Map.of("block_entities", List.of(blockEntity), "sections", List.of(Map.of("Y", (byte) 4,
             "block_states", Map.of("palette", List.of("minecraft:air", "minecraft:chest", floor), "data", data))));
-        return new PlacedBlocks(folder).inChunk(chunk, 0, 0, true);
+        return new PlacedBlocks(folder).inChunk(chunk, 0, 0, true, Rules.Builds.ALL);
+    }
+
+    /** Blocks at y 65 in a row from x 0, below or at the top of a column that is as high as given. */
+    private PlacedBlocks.Found clear(String block, int blocks, int highest) {
+        long[] data = new long[256], heights = new long[37];
+        for (int x = 0; x < blocks; x++) data[16] |= 1L << x * 4;
+        for (int i = 0; i < 256; i++) heights[i / 7] |= (long) (highest + 1 + 64) << i % 7 * 9;
+        return new PlacedBlocks(folder).inChunk(Map.of("yPos", -4, "Heightmaps", Map.of("MOTION_BLOCKING_NO_LEAVES", heights),
+            "sections", List.of(Map.of("Y", (byte) 4, "block_states", Map.of("palette", List.of("minecraft:air", block), "data", data)))),
+            0, 0, true, Rules.Builds.CLEAR);
+    }
+
+    @Test void torchesInCavesAreNotClearBuilds() {
+        assertEquals(PlacedBlocks.Found.NOTHING, clear("minecraft:wall_torch", 9, 66));
+        assertEquals(PlacedBlocks.Found.FEW, clear("minecraft:torch", 1, 64));
+        assertEquals(PlacedBlocks.Found.PLACED, clear("minecraft:torch", 4, 64));
+        assertEquals(PlacedBlocks.Found.FEW, clear("minecraft:cobblestone", 3, 65));
+        assertEquals(PlacedBlocks.Found.PLACED, clear("minecraft:rail", 1, 200));
+        assertEquals(PlacedBlocks.Found.PLACED, clear("minecraft:red_bed", 1, 200));
+    }
+
+    @Test void changedNumbersFromOldConfigsStayInUse() {
+        Rules changed = new Rules(30, 1, Rules.Builds.CLEAR, 1, Rules.Entities.ALL);
+        assertEquals(Rules.of("balanced"), new Rules(5, 3, Rules.Builds.CLEAR, 1, Rules.Entities.ALL).fromOldConfig());
+        assertEquals(changed, changed.fromOldConfig());
+        for (String level : Rules.LEVELS) assertTrue(Rules.of(level).describe().startsWith(level + ":"));
+        assertTrue(changed.describe().startsWith("your own"));
     }
 
     @Test void naturalLookalikesDoNotCount() {
@@ -88,7 +115,7 @@ final class BuiltChunksTest {
 
     @Test void plansKeepOwnRadiiAndOldPlansStillLoad() throws IOException {
         Path file = folder.resolve("pending.properties");
-        Rules rules = new Rules(5, 3, true, 1, true);
+        Rules rules = new Rules(120, 1, Rules.Builds.CLEAR, 1, Rules.Entities.PETS);
         new Plan(folder, new double[][] {{1, 2}, {3, 4, 50}}, 1000, rules, folder, "a.jar", "b.jar", "s", "l", "").save(file);
         Plan p = Plan.load(file);
         assertArrayEquals(new double[] {3, 4, 50}, p.centers()[1]);
@@ -96,6 +123,8 @@ final class BuiltChunksTest {
         assertTrue(Chunks.inside(3, 0, p.centers(), 0));
         assertFalse(Chunks.inside(10, 0, p.centers(), 0));
         Files.write(file, Files.readAllLines(file).stream().filter(l -> !l.startsWith("keep-placed") && !l.startsWith("placed-") && !l.startsWith("keep-ent")).toList());
-        assertEquals(new Rules(5, 3, false, 0, false), Plan.load(file).rules());
+        assertEquals(new Rules(120, 1, Rules.Builds.NONE, 0, Rules.Entities.NONE), Plan.load(file).rules());
+        Files.writeString(file, Files.readString(file) + "keep-placed=true\nplaced-buffer=1\nkeep-entities=true\n");
+        assertEquals(new Rules(120, 1, Rules.Builds.ALL, 1, Rules.Entities.ALL), Plan.load(file).rules());
     }
 }

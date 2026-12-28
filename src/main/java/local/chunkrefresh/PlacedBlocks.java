@@ -31,6 +31,10 @@ final class PlacedBlocks {
     private static final Set<String> PORTALS = Set.of("minecraft:nether_portal", "minecraft:end_portal");
     /** Below this, flowing water and lava also make cobblestone. */
     private static final int COBBLESTONE_FROM_Y = 60;
+    /** What people leave behind while exploring. With {@link Rules.Builds#CLEAR} these only count in the open. */
+    private static final Pattern LEFT_BEHIND = Pattern.compile("minecraft:(.*torch|cobblestone|ladder|scaffolding|crafting_table|furnace)");
+    /** Fewer of those than this in a chunk is not a build by itself, but can be part of a road. */
+    private static final int FEW = 4;
     /** Chests that also generate. Until someone opens those, they carry a loot table. */
     private static final Pattern CHEST = Pattern.compile("minecraft:(trapped_|.*copper_)?chest");
     /** Structures deep underground. A road above one is not part of it, so their height counts too. */
@@ -38,13 +42,13 @@ final class PlacedBlocks {
     /** Mineshaft supports reach below the saved box. */
     private static final int SUPPORT_DEPTH = 24;
 
-    enum Found { NOTHING, PLACED, PORTAL }
+    enum Found { NOTHING, FEW, PLACED, PORTAL }
 
     private record Box(int x0, int y0, int z0, int x1, int y1, int z1) {
         boolean has(int x, int y, int z) { return x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1; }
     }
 
-    static final Set<String> TAGS = Set.of("sections", "structures", "block_entities");
+    static final Set<String> TAGS = Set.of("sections", "structures", "block_entities", "Heightmaps", "yPos");
 
     private final Path regions;
     private final Map<String, List<Box>> structures = new ConcurrentHashMap<>();
@@ -58,10 +62,12 @@ final class PlacedBlocks {
     }
 
     /**
-     * Looks at the exact position of every typical block. If no player has been in the chunk, only portals count.
+     * Looks at the exact position of every typical block. With NONE or PORTALS, or if no player has been in the chunk, only portals count.
      * The chunk must have been read with {@link #TAGS}.
      */
-    Found inChunk(Map<String, Object> chunk, int cx, int cz, boolean visited) {
+    Found inChunk(Map<String, Object> chunk, int cx, int cz, boolean visited, Rules.Builds builds) {
+        boolean lookForBlocks = visited && (builds == Rules.Builds.CLEAR || builds == Rules.Builds.ALL);
+        int few = 0;
         if (!(chunk.get("sections") instanceof List<?> sections)) return Found.NOTHING;
         List<Box> boxes = null;
         boolean placed = false;   // keep looking, a portal matters more
@@ -82,13 +88,15 @@ final class PlacedBlocks {
                 int x = cx * 16 + (i & 15), y = bottom + (i >> 8), z = cz * 16 + (i >> 4 & 15);
                 String block = name(palette.get(id));
                 if (PORTALS.contains(block)) return Found.PORTAL;
-                if (!visited || placed) continue;
+                if (!lookForBlocks || placed) continue;
                 if (block.equals("minecraft:cobblestone") && (dungeon || y < COBBLESTONE_FROM_Y)) continue;
                 if (CHEST.matcher(block).matches() && isGeneratedChest(chunk, sections, x, y, z)) continue;
-                if (boxes.stream().noneMatch(b -> b.has(x, y, z))) placed = true;
+                boolean leftBehind = builds == Rules.Builds.CLEAR && LEFT_BEHIND.matcher(block).matches();
+                if (leftBehind && isCovered(chunk, x, y, z)) continue;
+                if (boxes.stream().noneMatch(b -> b.has(x, y, z))) placed = !leftBehind || ++few >= FEW;
             }
         }
-        return placed ? Found.PLACED : Found.NOTHING;
+        return placed ? Found.PLACED : few > 0 ? Found.FEW : Found.NOTHING;
     }
 
     /** Whether a position in the chunk is part of a generated structure. */
@@ -107,6 +115,15 @@ final class PlacedBlocks {
     private static int location(RandomAccessFile f, int cx, int cz) throws IOException {
         f.seek(((cz & 31) * 32 + (cx & 31)) * 4L);
         return f.readInt();
+    }
+
+    /** Whether something other than leaves is above this block, going by the height map that the game saves. */
+    private static boolean isCovered(Map<String, Object> chunk, int x, int y, int z) {
+        if (!(chunk.get("Heightmaps") instanceof Map<?, ?> maps && maps.get("MOTION_BLOCKING_NO_LEAVES") instanceof long[] heights
+            && heights.length == 37 && chunk.get("yPos") instanceof Number lowest)) return false;   // cannot tell
+        int i = (z & 15) << 4 | x & 15;
+        int top = lowest.intValue() * 16 + (int) (heights[i / 7] >>> i % 7 * 9 & 511) - 1;
+        return top > y;
     }
 
     /** An unopened chest with loot, or a dungeon chest: dungeons are not saved as structures, but have a cobblestone floor. */

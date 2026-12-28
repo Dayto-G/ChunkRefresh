@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -84,22 +85,33 @@ final class Chunks {
         PlacedBlocks placed = new PlacedBlocks(dim.region);
         long minTicks = rules.minutes() > 0 ? Math.round(rules.minutes() * 60 * 20) : Long.MAX_VALUE;
         List<Callable<Map<Kind, List<Long>>>> jobs = new ArrayList<>();
-        if (rules.minutes() > 0 || rules.placed())
-            eachRegion(dim.region, (file, rx, rz) -> jobs.add(() -> scan(file, rx, rz, centers, radius, minTicks, rules.placed() ? placed : null)));
-        if (rules.entities())
+        Set<Long> few = ConcurrentHashMap.newKeySet();
+        if (rules.minutes() > 0 || rules.builds() != Rules.Builds.NONE)
+            eachRegion(dim.region, (file, rx, rz) -> jobs.add(() -> scan(file, rx, rz, centers, radius, minTicks, placed, rules.builds(), few)));
+        if (rules.entities() != Rules.Entities.NONE)
             eachRegion(dim.entities, (file, rx, rz) -> jobs.add(() ->
-                Map.of(Kind.ENTITY, KeptEntities.scan(file, rx, rz, centers, radius, placed))));
+                Map.of(Kind.ENTITY, KeptEntities.scan(file, rx, rz, centers, radius, rules.entities() == Rules.Entities.ALL ? placed : null))));
         for (Map<Kind, List<Long>> found : runAll(jobs, threads, progress)) found.forEach((k, list) -> seeds.get(k).addAll(list));
-        int unreadable = seeds.get(Kind.UNREADABLE).size(), built = seeds.get(Kind.BUILT).size(), withEntities = seeds.get(Kind.ENTITY).size();
+        int unreadable = seeds.get(Kind.UNREADABLE).size();
         if (unreadable > 0) log.accept(unreadable + " far chunks could not be read and will be kept.");
-        if (built > 0) log.accept(built + " far chunks with little play time stay because players seem to have built there.");
-        if (withEntities > 0) log.accept(withEntities + " far chunks stay because of pets, named mobs or decorations such as item frames.");
+        // A torch by itself is not a build, but torches along a road are close to each other.
+        Set<Long> signs = new HashSet<>(few);
+        signs.addAll(seeds.get(Kind.BUILT));
+        for (long k : few) if (hasNeighbor(signs, k, 2)) seeds.get(Kind.BUILT).add(k);
         for (double[] p : playerPositions(world, log)) seeds.get(Kind.PLAYER).add(key(Math.floorDiv((int) Math.floor(p[0]), 16), Math.floorDiv((int) Math.floor(p[1]), 16)));
 
         Map<Long, Kind> all = new HashMap<>();
         seeds.forEach((kind, chunks) -> chunks.forEach(k -> all.putIfAbsent(k, kind)));
         seeds.forEach((kind, chunks) -> addWithBuffer(all, chunks, kind, kind == Kind.BUILT ? rules.placedBuffer() : rules.buffer()));
         return all;
+    }
+
+    private static boolean hasNeighbor(Set<Long> chunks, long k, int distance) {
+        int x = (int) (k >> 32), z = (int) k;
+        for (int dx = -distance; dx <= distance; dx++)
+            for (int dz = -distance; dz <= distance; dz++)
+                if ((dx != 0 || dz != 0) && chunks.contains(key(x + dx, z + dz))) return true;
+        return false;
     }
 
     private static void addWithBuffer(Map<Long, Kind> all, Set<Long> chunks, Kind kind, int buffer) {
@@ -110,8 +122,9 @@ final class Chunks {
         }
     }
 
-    /** Finds the far chunks of one region file that players spent time or built in, or that cannot be read. */
-    private static Map<Kind, List<Long>> scan(Path file, int rx, int rz, double[][] centers, double radius, long minTicks, PlacedBlocks placed) throws IOException {
+    /** Finds the far chunks of one region file that players spent time or built in, or that cannot be read. Adds the doubtful ones to "few". */
+    private static Map<Kind, List<Long>> scan(Path file, int rx, int rz, double[][] centers, double radius, long minTicks,
+                                              PlacedBlocks placed, Rules.Builds builds, Set<Long> few) throws IOException {
         Map<Kind, List<Long>> found = new EnumMap<>(Kind.class);
         for (Kind k : List.of(Kind.PLAYED, Kind.BUILT, Kind.PORTAL, Kind.UNREADABLE)) found.put(k, new ArrayList<>());
         try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r"); PlayTime reader = new PlayTime()) {
@@ -131,11 +144,12 @@ final class Chunks {
                     Number t = reader.read((int) c[0], file.getParent(), cx, cz);
                     if (t != null && t.longValue() >= minTicks) {
                         found.get(Kind.PLAYED).add(key(cx, cz));
-                    } else if (placed != null && reader.sawTypicalBlock()) {
+                    } else if (builds != Rules.Builds.NONE && reader.sawTypicalBlock()) {
                         Map<String, Object> chunk = readChunk(f, (int) c[0], file.getParent(), cx, cz, PlacedBlocks.TAGS);
-                        switch (placed.inChunk(chunk, cx, cz, t != null && t.longValue() > 0)) {
+                        switch (placed.inChunk(chunk, cx, cz, t != null && t.longValue() > 0, builds)) {
                             case PORTAL -> found.get(Kind.PORTAL).add(key(cx, cz));
                             case PLACED -> found.get(Kind.BUILT).add(key(cx, cz));
+                            case FEW -> few.add(key(cx, cz));
                             case NOTHING -> { }
                         }
                     }
