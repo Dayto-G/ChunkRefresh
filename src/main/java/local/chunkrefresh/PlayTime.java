@@ -3,13 +3,17 @@ package local.chunkrefresh;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
 /**
- * Reads the time players spent in a chunk (InhabitedTime) quickly, for scanning whole worlds. Not thread-safe.
+ * Reads the time players spent in a chunk (InhabitedTime) quickly, for scanning whole worlds, and notices block names
+ * that hint at a player. Not thread-safe.
  *
  * <p>It reads the file in large pieces, reuses its buffers, and steps over all other data without building objects.
  * Anything unusual goes to {@link Chunks#readChunk}, which has the final say on whether a chunk is readable.
@@ -17,10 +21,11 @@ import java.util.zip.Inflater;
 final class PlayTime implements AutoCloseable {
     /** Larger than the biggest chunk a region file can hold (255 sectors). */
     private static final int PIECE = 1 << 20;
-    private static final byte[] NAME = "InhabitedTime".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    private static final byte[] NAME = "InhabitedTime".getBytes(StandardCharsets.US_ASCII);
 
     private final Inflater inflater = new Inflater();
     private final byte[] piece = new byte[PIECE];
+    private final Map<String, Boolean> typical = new HashMap<>();
     private byte[] nbt = new byte[1 << 18];
     private RandomAccessFile file;
     private long pieceStart;
@@ -29,6 +34,7 @@ final class PlayTime implements AutoCloseable {
     private byte[] b;
     private int at;
     private int end;
+    private boolean sawTypicalBlock;
 
     void open(RandomAccessFile region) {
         file = region;
@@ -37,12 +43,17 @@ final class PlayTime implements AutoCloseable {
 
     /** The play time in ticks, or null if the chunk does not have one. Ask for chunks in file order. */
     Number read(int location, Path folder, int cx, int cz) throws IOException {
+        sawTypicalBlock = false;
         try {
             return readFast(location);
         } catch (IOException | DataFormatException | IndexOutOfBoundsException e) {
+            sawTypicalBlock = true;   // unknown, so let the full reader look
             return Chunks.readChunk(file, location, folder, cx, cz).get("InhabitedTime") instanceof Number n ? n : null;
         }
     }
+
+    /** Whether the last chunk read contains a name for which {@link PlacedBlocks#isTypical} holds. */
+    boolean sawTypicalBlock() { return sawTypicalBlock; }
 
     private Number readFast(int location) throws IOException, DataFormatException {
         long start = (location >>> 8) * 4096L;
@@ -108,7 +119,12 @@ final class PlayTime implements AutoCloseable {
             case 3, 5 -> move(4);
             case 4, 6 -> move(8);
             case 7 -> move(length());
-            case 8 -> text();
+            case 8 -> {
+                int from = at + 2;
+                text();
+                if (!sawTypicalBlock)
+                    sawTypicalBlock = typical.computeIfAbsent(new String(b, from, at - from, StandardCharsets.US_ASCII), PlacedBlocks::isTypical);
+            }
             case 9 -> {
                 int item = next();
                 int n = length();

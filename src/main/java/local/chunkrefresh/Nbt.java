@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.zip.GZIPInputStream;
 
-/** Read-only NBT, enough for chunk play time and player locations. Large arrays are skipped. */
+/** Read-only NBT, enough for chunk play time, blocks, structures and player locations. Large arrays are skipped. */
 final class Nbt {
     private Nbt() {}
 
@@ -63,7 +63,13 @@ final class Nbt {
                 for (int i = 0; i < n; i++) a[i] = in.readInt();
                 yield a;
             }
-            case 12 -> { in.skipNBytes(in.readInt() * 8L); yield null; }
+            case 12 -> {
+                int n = in.readInt();
+                if (n > 4096) { in.skipNBytes(n * 8L); yield null; }
+                long[] a = new long[n];
+                for (int i = 0; i < n; i++) a[i] = in.readLong();
+                yield a;
+            }
             default -> throw new IOException("bad NBT tag " + type);
         };
     }

@@ -1,10 +1,16 @@
-A faster scan that shows its progress.
+Better protection for what you built, and a map to check it.
 
-- The scan reads chunks with less work, reads the disk in larger pieces, and uses several CPU cores. During `/chunkrefresh preview` it uses at most half of the cores, and never more than 4.
-- Players see a progress bar while scanning. The console prints a percentage every 5 seconds.
-- A "Scan finished" message says how long it took.
-- Which chunks are kept and removed has not changed.
+**New: kept outside the radius**
+- Roads and small builds: visited chunks with torches, rails, paths, planks, cobblestone and similar blocks. Blocks inside generated villages, mineshafts and other structures do not count.
+- Lit nether portals and opened end portals.
+- Pets, named, leashed or saddled mobs, item frames, paintings, armor stands, chest boats and storage minecarts.
+- Your own keep list: `/chunkrefresh keep <radius> [x z]`, `/chunkrefresh keep list` and `/chunkrefresh unkeep <number>`.
 
-To update from 1.0.0, stop the server, replace the JAR in `plugins/` and start it again. Your `config.yml` keeps working.
+**New: a map**
+- Every preview saves `plugins/ChunkRefresh/preview-map.png`, which shows what stays, why, and what goes.
 
-Needs Paper 26.3 or newer, Java 25, and Linux.
+These protections are on by default, so this version keeps more chunks than 1.0. You can turn them off in `config.yml`; the README lists the settings. A config file from an older version keeps working, but does not show the new settings until you add them.
+
+Builds made only of natural blocks, tunnels, and things added inside villages can still be missed. Check the map and use the keep list for those.
+
+To update, stop the server, replace the JAR in `plugins/` and start it again. Needs Paper 26.3 or newer, Java 25, and Linux.

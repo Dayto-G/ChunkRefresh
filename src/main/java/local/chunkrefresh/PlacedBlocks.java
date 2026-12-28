@@ -1,0 +1,152 @@
+package local.chunkrefresh;
+
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+
+/**
+ * Tells whether players built something in a chunk. Minecraft does not record who placed a block, so this looks for
+ * blocks that terrain never contains (torches, rails, planks...) and leaves out those inside a generated structure
+ * such as a village or mineshaft, using the structure boxes the game saves. Safe to use from several threads.
+ */
+final class PlacedBlocks {
+    /** Generation makes these outside structures too: moss carpets on the ground, sandstone slabs in desert wells. */
+    private static final Set<String> NATURAL = Set.of("moss_carpet", "pale_moss_carpet", "sandstone_slab");
+    private static final Set<String> PLACED = Set.of("dirt_path", "ladder", "scaffolding", "crafting_table", "furnace", "blast_furnace",
+        "smoker", "barrel", "hopper", "dropper", "dispenser", "piston", "sticky_piston", "observer", "repeater", "comparator",
+        "redstone_wire", "lever", "redstone_lamp", "glass", "tinted_glass", "bricks", "smooth_stone", "stone_bricks", "bookshelf",
+        "campfire", "soul_campfire", "farmland", "enchanting_table", "anvil", "beacon", "iron_bars", "composter", "lectern", "cobblestone");
+    private static final Pattern PLACED_ENDING = Pattern.compile(".*(torch|lantern|rail|_planks|_stairs|_slab|_fence|_fence_gate|_door|_trapdoor"
+        + "|_button|_pressure_plate|_sign|_bed|_wool|_carpet|_concrete|_concrete_powder|_stained_glass|_glass_pane|glass_pane"
+        + "|_glazed_terracotta|_banner|candle|_shulker_box)");
+    /** Only there if a player lit or opened it, wherever it is. Ruined portals generate unlit. */
+    private static final Set<String> PORTALS = Set.of("minecraft:nether_portal", "minecraft:end_portal");
+    /** Below this, flowing water and lava also make cobblestone. */
+    private static final int COBBLESTONE_FROM_Y = 60;
+    /** Structures deep underground. A road above one is not part of it, so their height counts too. */
+    private static final Pattern UNDERGROUND = Pattern.compile(".*(mineshaft|stronghold|trial_chambers|ancient_city).*");
+    /** Mineshaft supports reach below the saved box. */
+    private static final int SUPPORT_DEPTH = 24;
+
+    enum Found { NOTHING, PLACED, PORTAL }
+
+    private record Box(int x0, int y0, int z0, int x1, int y1, int z1) {
+        boolean has(int x, int y, int z) { return x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1; }
+    }
+
+    private final Path regions;
+    private final Map<String, List<Box>> structures = new ConcurrentHashMap<>();
+
+    PlacedBlocks(Path regions) { this.regions = regions; }
+
+    /** Whether a block with this name hints at a player. */
+    static boolean isTypical(String name) {
+        String n = name.startsWith("minecraft:") ? name.substring(10) : name;
+        return PLACED.contains(n) || PORTALS.contains(name) || PLACED_ENDING.matcher(n).matches() && !NATURAL.contains(n);
+    }
+
+    /**
+     * Looks at the exact position of every typical block. If no player has been in the chunk, only portals count.
+     * The chunk must have been read with "sections" and "structures".
+     */
+    Found inChunk(Map<String, Object> chunk, int cx, int cz, boolean visited) {
+        if (!(chunk.get("sections") instanceof List<?> sections)) return Found.NOTHING;
+        List<Box> boxes = null;
+        boolean placed = false;   // keep looking, a portal matters more
+        boolean dungeon = sections.stream().anyMatch(s -> palette(s).stream().anyMatch(b -> name(b).equals("minecraft:mossy_cobblestone")));
+        for (Object s : sections) {
+            List<?> palette = palette(s);
+            boolean[] typical = new boolean[palette.size()];
+            boolean any = false;
+            for (int i = 0; i < typical.length; i++) any |= typical[i] = isTypical(name(palette.get(i)));
+            if (!any) continue;
+            if (boxes == null) boxes = boxesAround(chunk);
+            Map<?, ?> section = (Map<?, ?>) s;
+            int bottom = ((Number) section.get("Y")).intValue() * 16;
+            long[] data = ((Map<?, ?>) section.get("block_states")).get("data") instanceof long[] d ? d : null;
+            int bits = Math.max(4, 32 - Integer.numberOfLeadingZeros(typical.length - 1));
+            int perLong = 64 / bits;
+            for (int i = 0; i < 4096; i++) {
+                int id = data == null ? 0 : (int) (data[i / perLong] >>> i % perLong * bits) & (1 << bits) - 1;
+                if (!typical[id]) continue;
+                int x = cx * 16 + (i & 15), y = bottom + (i >> 8), z = cz * 16 + (i >> 4 & 15);
+                String block = name(palette.get(id));
+                if (PORTALS.contains(block)) return Found.PORTAL;
+                if (!visited || placed) continue;
+                if (block.equals("minecraft:cobblestone") && (dungeon || y < COBBLESTONE_FROM_Y)) continue;
+                if (boxes.stream().noneMatch(b -> b.has(x, y, z))) placed = true;
+            }
+        }
+        return placed ? Found.PLACED : Found.NOTHING;
+    }
+
+    /** Whether a position in the chunk is part of a generated structure. */
+    boolean insideStructure(int cx, int cz, int x, int y, int z) {
+        Path file = regions.resolve("r." + (cx >> 5) + "." + (cz >> 5) + ".mca");
+        if (!Files.exists(file)) return false;
+        try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r")) {
+            int location = location(f, cx, cz);
+            return location != 0 && boxesAround(Chunks.readChunk(f, location, regions, cx, cz, Set.of("structures")))
+                .stream().anyMatch(b -> b.has(x, y, z));
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static int location(RandomAccessFile f, int cx, int cz) throws IOException {
+        f.seek(((cz & 31) * 32 + (cx & 31)) * 4L);
+        return f.readInt();
+    }
+
+    private static List<?> palette(Object section) {
+        return section instanceof Map<?, ?> m && m.get("block_states") instanceof Map<?, ?> b && b.get("palette") instanceof List<?> l ? l : List.of();
+    }
+
+    /** A palette entry is a name, or a compound with the name under "Name", "id" (newer) or "" (a name in a mixed list). */
+    private static String name(Object entry) {
+        if (entry instanceof Map<?, ?> m)
+            for (String key : List.of("Name", "id", "")) if (m.get(key) instanceof String s) return s;
+        return entry instanceof String s ? s : "";
+    }
+
+    private List<Box> boxesAround(Map<String, Object> chunk) {
+        List<Box> out = new ArrayList<>();
+        if (chunk.get("structures") instanceof Map<?, ?> s && s.get("References") instanceof Map<?, ?> references)
+            references.forEach((id, starts) -> {
+                if (starts instanceof long[] list)
+                    for (long at : list) out.addAll(structures.computeIfAbsent(id + "@" + at, k -> load(id.toString(), (int) at, (int) (at >> 32))));
+            });
+        return out;
+    }
+
+    /** The boxes of one structure, read from the chunk it starts in. Empty if that chunk is gone, so its blocks count as placed. */
+    private List<Box> load(String id, int cx, int cz) {
+        Path file = regions.resolve("r." + (cx >> 5) + "." + (cz >> 5) + ".mca");
+        if (!Files.exists(file)) return List.of();
+        List<Box> out = new ArrayList<>();
+        try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r")) {
+            int location = location(f, cx, cz);
+            if (location == 0) return List.of();
+            Object start = Chunks.readChunk(f, location, regions, cx, cz, Set.of("structures")).get("structures") instanceof Map<?, ?> s
+                && s.get("starts") instanceof Map<?, ?> starts ? starts.get(id) : null;
+            if (!(start instanceof Map<?, ?> m && m.get("Children") instanceof List<?> pieces)) return List.of();
+            boolean deep = UNDERGROUND.matcher(id).matches();
+            for (Object piece : pieces) {
+                if (!(piece instanceof Map<?, ?> p && p.get("BB") instanceof int[] b && b.length == 6)) continue;
+                // Buildings on the surface follow the terrain, which the saved height does not always show.
+                out.add(new Box(b[0] - 1, deep ? b[1] - SUPPORT_DEPTH : Integer.MIN_VALUE, b[2] - 1,
+                    b[3] + 1, deep ? b[4] + 1 : Integer.MAX_VALUE, b[5] + 1));
+            }
+        } catch (IOException | RuntimeException e) {
+            return List.of();
+        }
+        return out;
+    }
+}

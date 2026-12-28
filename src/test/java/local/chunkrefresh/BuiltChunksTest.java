@@ -1,0 +1,83 @@
+package local.chunkrefresh;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+final class BuiltChunksTest {
+    @TempDir Path folder;
+
+    /** A section at Y 4 (blocks 64 to 79) that is air except for one block at x 3, y 65, z 2 of the chunk. */
+    private PlacedBlocks.Found with(Object block, boolean visited, int sectionY) {
+        long[] data = new long[256];
+        int index = 256 + 2 * 16 + 3;
+        data[index / 16] = 1L << index % 16 * 4;
+        Map<String, Object> chunk = Map.of("sections", List.of(Map.of("Y", (byte) sectionY,
+            "block_states", Map.of("palette", List.of("minecraft:air", block), "data", data))));
+        return new PlacedBlocks(folder).inChunk(chunk, 0, 0, visited);
+    }
+
+    @Test void findsPlacedBlocksInEveryPaletteFormat() {
+        assertEquals(PlacedBlocks.Found.PLACED, with("minecraft:torch", true, 4));
+        assertEquals(PlacedBlocks.Found.PLACED, with(Map.of("", "minecraft:torch"), true, 4));
+        assertEquals(PlacedBlocks.Found.PLACED, with(Map.of("id", "minecraft:oak_stairs", "properties", Map.of()), true, 4));
+        assertEquals(PlacedBlocks.Found.PLACED, with(Map.of("Name", "minecraft:powered_rail"), true, 4));
+        assertEquals(PlacedBlocks.Found.NOTHING, with("minecraft:stone", true, 4));
+    }
+
+    @Test void blocksNeedAVisitButPortalsDoNot() {
+        assertEquals(PlacedBlocks.Found.NOTHING, with("minecraft:torch", false, 4));
+        assertEquals(PlacedBlocks.Found.PORTAL, with("minecraft:nether_portal", false, 4));
+    }
+
+    @Test void cobblestoneFromLavaUndergroundDoesNotCount() {
+        assertEquals(PlacedBlocks.Found.PLACED, with("minecraft:cobblestone", true, 4));
+        assertEquals(PlacedBlocks.Found.NOTHING, with("minecraft:cobblestone", true, 0));
+    }
+
+    @Test void naturalLookalikesDoNotCount() {
+        for (String n : new String[] {"moss_carpet", "pale_moss_carpet", "sandstone_slab", "terracotta", "chest", "oak_log", "packed_ice"})
+            assertFalse(PlacedBlocks.isTypical("minecraft:" + n), n);
+    }
+
+    @Test void recognisesWhatPlayersOwn() {
+        assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:wolf", "Owner", 1, "Sitting", 0)));
+        assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:horse", "Owner", 1, "Tame", 1)));
+        assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:cow", "CustomName", "Bessie")));
+        assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:camel", "Tame", 1, "equipment", Map.of("saddle", Map.of()))));
+        assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:camel", "Tame", 1)));
+        assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:arrow", "Owner", 1)));
+        assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:trader_llama", "leash", 1)));
+    }
+
+    @Test void keepListSurvivesSavingAndRefusesDamage() throws IOException {
+        File file = folder.resolve("keep.yml").toFile();
+        assertEquals(List.of(), KeepList.load(file));
+        List<KeepList.Area> areas = new ArrayList<>(List.of(new KeepList.Area(100, -200, 64), new KeepList.Area(0, 0, 0)));
+        KeepList.save(file, areas);
+        assertEquals(areas, KeepList.load(file));
+        Files.writeString(file.toPath(), "areas: ['100,-200']\n");
+        assertThrows(IOException.class, () -> KeepList.load(file));
+    }
+
+    @Test void plansKeepOwnRadiiAndOldPlansStillLoad() throws IOException {
+        Path file = folder.resolve("pending.properties");
+        Rules rules = new Rules(5, 3, true, 1, true);
+        new Plan(folder, new double[][] {{1, 2}, {3, 4, 50}}, 1000, rules, folder, "a.jar", "b.jar", "s", "l", "").save(file);
+        Plan p = Plan.load(file);
+        assertArrayEquals(new double[] {3, 4, 50}, p.centers()[1]);
+        assertEquals(rules, p.rules());
+        assertTrue(Chunks.inside(3, 0, p.centers(), 0));
+        assertFalse(Chunks.inside(10, 0, p.centers(), 0));
+        Files.write(file, Files.readAllLines(file).stream().filter(l -> !l.startsWith("keep-placed") && !l.startsWith("placed-") && !l.startsWith("keep-ent")).toList());
+        assertEquals(new Rules(5, 3, false, 0, false), Plan.load(file).rules());
+    }
+}

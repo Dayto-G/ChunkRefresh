@@ -20,7 +20,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.EnumSet;
 import java.util.HexFormat;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /** Carries out a confirmed plan. Runs at server start, before any world is loaded. */
@@ -55,9 +55,9 @@ final class PendingUpdate {
         try {
             Chunks.Dimension dim = Chunks.findOverworld(plan.world());
             log.accept("Finding chunks to remove...");
-            Set<Long> kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), plan.keepMinutes(), plan.buffer(),
+            Map<Long, PreviewMap.Kind> kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), plan.rules(),
                 Math.clamp(Runtime.getRuntime().availableProcessors(), 1, 8), ScanProgress.lines(log, 5000), log);   // nobody is playing yet
-            long[] n = Chunks.trim(dim, plan.centers(), plan.radius(), kept, true);
+            long[] n = Chunks.trim(dim, plan.centers(), plan.radius(), kept, true, (x, z, removed) -> { });
             log.accept("Removed " + n[0] + " chunks, kept " + n[1] + ".");
             if (!plan.jar().isEmpty()) {
                 Path jar = server.resolve(plan.jar());
