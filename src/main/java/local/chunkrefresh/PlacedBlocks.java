@@ -51,11 +51,14 @@ final class PlacedBlocks {
     static final Set<String> TAGS = Set.of("sections", "structures", "block_entities", "Heightmaps", "yPos");
 
     private final Path regions;
+    private final Map<String, Boolean> known = new ConcurrentHashMap<>();
     private final Map<String, List<Box>> structures = new ConcurrentHashMap<>();
 
     PlacedBlocks(Path regions) { this.regions = regions; }
 
     /** Whether a block with this name hints at a player. */
+    static boolean isPortal(String name) { return PORTALS.contains(name); }
+
     static boolean isTypical(String name) {
         String n = name.startsWith("minecraft:") ? name.substring(10) : name;
         return PLACED.contains(n) || PORTALS.contains(name) || PLACED_ENDING.matcher(n).matches() && !NATURAL.contains(n);
@@ -76,7 +79,7 @@ final class PlacedBlocks {
             List<?> palette = palette(s);
             boolean[] typical = new boolean[palette.size()];
             boolean any = false;
-            for (int i = 0; i < typical.length; i++) any |= typical[i] = isTypical(name(palette.get(i)));
+            for (int i = 0; i < typical.length; i++) any |= typical[i] = known.computeIfAbsent(name(palette.get(i)), PlacedBlocks::isTypical);
             if (!any) continue;
             if (boxes == null) boxes = boxesAround(chunk);
             Map<?, ?> section = (Map<?, ?>) s;
@@ -90,7 +93,7 @@ final class PlacedBlocks {
                 if (PORTALS.contains(block)) return Found.PORTAL;
                 if (!lookForBlocks || placed) continue;
                 if (block.equals("minecraft:cobblestone") && (dungeon || y < COBBLESTONE_FROM_Y)) continue;
-                if (CHEST.matcher(block).matches() && isGeneratedChest(chunk, sections, x, y, z)) continue;
+                if (block.endsWith("chest") && CHEST.matcher(block).matches() && isGeneratedChest(chunk, sections, x, y, z)) continue;
                 boolean leftBehind = builds == Rules.Builds.CLEAR && LEFT_BEHIND.matcher(block).matches();
                 if (leftBehind && isCovered(chunk, x, y, z)) continue;
                 if (boxes.stream().noneMatch(b -> b.has(x, y, z))) placed = !leftBehind || ++few >= FEW;

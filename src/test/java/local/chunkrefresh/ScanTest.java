@@ -27,7 +27,7 @@ final class ScanTest {
         Random random = new Random(1);
         Path file = folder.resolve("r.0.0.mca");
         int[] locations = new int[1024];
-        try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "rw"); PlayTime fast = new PlayTime()) {
+        try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "rw"); ChunkReader fast = new ChunkReader(new Terrain(1, s -> 1))) {
             for (int i = 0; i < 1024; i++) {
                 byte[] nbt = chunk(random);
                 if (i % 5 == 1) nbt[random.nextInt(nbt.length)] ^= (byte) (1 << random.nextInt(8));
@@ -56,6 +56,57 @@ final class ScanTest {
                 if ("unreadable".equals(expected)) unreadable++;
             }
             assertTrue(unreadable > 100 && unreadable < 900, "the test needs both kinds, had " + unreadable);
+        }
+    }
+
+    /** One chunk of stone up to y 63, with a rail on one block and a hole that is one block deep. */
+    @Test void drawsWhatIsOnTop() throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream o = new DataOutputStream(bytes);
+        o.writeByte(10); o.writeUTF("");
+        o.writeByte(3); o.writeUTF("yPos"); o.writeInt(-4);
+        o.writeByte(9); o.writeUTF("sections"); o.writeByte(10); o.writeInt(2);
+        for (int y = 3; y <= 4; y++) {
+            o.writeByte(1); o.writeUTF("Y"); o.writeByte(y);
+            o.writeByte(10); o.writeUTF("block_states");
+            o.writeByte(9); o.writeUTF("palette"); o.writeByte(8); o.writeInt(y == 3 ? 1 : 2);
+            o.writeUTF(y == 3 ? "minecraft:stone" : "minecraft:air");
+            if (y == 4) {
+                o.writeUTF("minecraft:rail");
+                o.writeByte(12); o.writeUTF("data"); o.writeInt(256);
+                for (int i = 0; i < 256; i++) o.writeLong(i == 2 ? 1L << 5 * 4 : 0);   // x 5, z 2
+            }
+            o.writeByte(0); o.writeByte(0);
+        }
+        long[] heights = new long[37];
+        for (int i = 0; i < 256; i++) heights[i / 7] |= (long) (i == 2 * 16 + 5 ? 129 : i == 8 * 16 + 8 ? 127 : 128) << i % 7 * 9;
+        o.writeByte(10); o.writeUTF("Heightmaps");
+        o.writeByte(12); o.writeUTF("WORLD_SURFACE"); o.writeInt(37);
+        for (long h : heights) o.writeLong(h);
+        o.writeByte(0); o.writeByte(0);
+
+        for (int step : new int[] {1, 4, 16}) {
+            Path file = folder.resolve("draw" + step + ".mca");
+            Terrain terrain = new Terrain(step, name -> name.equals("minecraft:stone") ? 0x808080 : 0);
+            try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "rw"); ChunkReader reader = new ChunkReader(terrain)) {
+                f.writeInt(bytes.size() + 1);
+                f.writeByte(3);
+                f.write(bytes.toByteArray());
+                f.setLength(4096 * 4);
+                reader.open(f);
+                reader.read(4, folder, 0, 0);
+                reader.draw(0, 0);
+            }
+            byte[] tile = terrain.tile(0, 0);
+            int size = 16 / step, stone = terrain.number("minecraft:stone"), rail = terrain.number("minecraft:rail");
+            assertEquals(size * size, tile.length);
+            assertEquals(rail, (tile[2 / step * size + 5 / step] & 0xff) >> 2, "a rail shows at " + step);
+            assertEquals(step == 16 ? rail : stone, (tile[size * size - 1] & 0xff) >> 2);
+            if (step == 1) {
+                assertEquals(stone << 2 | Terrain.DARK, tile[8 * 16 + 8]);
+                assertEquals(stone << 2 | Terrain.LIGHT, tile[9 * 16 + 8]);
+                assertEquals(stone << 2 | Terrain.NORMAL, tile[12 * 16 + 8]);
+            }
         }
     }
 

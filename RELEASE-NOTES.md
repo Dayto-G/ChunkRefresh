@@ -1,10 +1,11 @@
-Three levels to choose how much old terrain stays outside the radius.
+Maps that show your real world, and all three levels at once.
 
-- `/chunkrefresh preview` now uses **balanced**. Caves that people only explored no longer stay: torches, ladders, cobblestone, crafting tables and furnaces with something above them do not count, and neither does a single torch in the wild. Roads, chests, beds, doors and rails still do. Play time counts from 2 hours instead of 5 minutes.
-- `/chunkrefresh preview careful` keeps as much as version 1.1 did.
-- `/chunkrefresh preview fresh` is for big updates. It only keeps your keep list, portals, pets and named mobs, and places where players log out or respawn. **Far roads and bases go**, unless they are on your keep list.
-- The preview shows how many chunks each rule keeps.
+- **The maps now show your saved world from above**, with your roads and buildings. Red is removed, normal colors stay.
+- **One preview shows all three levels.** `/chunkrefresh preview` scans once and draws a map each for careful, balanced and fresh. Compare them, then choose with `/chunkrefresh confirm balanced` (or `careful` or `fresh`).
+- **New: `/chunkrefresh map <x> <z>`** draws one place in full detail, or where you stand if you leave out the coordinates.
+- **Faster.** The scan takes less time than before, even though it now draws the world and checks three levels. The backup copies four files at a time.
+- What each level keeps is the same as in 1.2.0.
 
-**Updating from 1.1:** if you never changed the numbers in `config.yml`, balanced is used. Numbers you changed stay as they are. Run the preview again and check the map before you confirm.
+If you changed the numbers in `config.yml`, they appear as a fourth level called `custom`.
 
 To update, stop the server, replace the JAR in `plugins/` and start it again. Needs Paper 26.3 or newer, Java 25, and Linux.

@@ -8,11 +8,13 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -22,13 +24,25 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
-    private static final List<String> ACTIONS = List.of("preview", "keep", "unkeep", "confirm", "cancel");
+    private static final List<String> ACTIONS = List.of("preview", "map", "keep", "unkeep", "confirm", "cancel");
 
     private final AtomicBoolean busy = new AtomicBoolean();
-    /** The last preview, which is what "confirm" confirms. */
+    /** The last preview, from which "confirm" takes a level. */
     private volatile Prepared prepared;
 
-    private record Prepared(Plan plan, PaperBuild build) {}
+    /** What the last preview decided, for drawing a part of it in detail. */
+    private volatile Decided decided;
+
+    /** @param kept per level, the chunks to keep outside the radius */
+    private record Decided(Chunks.Dimension dim, double[][] chosen, double[][] centers, double radius, Map<String, Map<Long, PreviewMap.Kind>> kept) {
+        PreviewMap.Kind kind(String level, int cx, int cz) {
+            if (Chunks.inside(cx, cz, chosen, radius)) return PreviewMap.Kind.NEAR;
+            return kept.get(level).getOrDefault(Chunks.key(cx, cz), Chunks.inside(cx, cz, centers, radius) ? PreviewMap.Kind.LISTED : PreviewMap.Kind.REMOVED);
+        }
+    }
+
+    /** One plan per level. */
+    private record Prepared(Map<String, Plan> plans, PaperBuild build) {}
 
     @Override
     public void onEnable() {
@@ -48,6 +62,10 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             if (args.length == 2) return Stream.concat(Rules.LEVELS.stream(), Stream.of(getConfig().getString("radius", "1000"))).filter(s -> s.startsWith(last)).toList();
             if (args.length == 2 + skip) return List.of(getConfig().getString("radius", "1000"));
             return args.length == 3 + skip ? List.of("here") : List.of();
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("confirm")) {
+            Prepared p = prepared;
+            return p == null ? Rules.LEVELS : List.copyOf(p.plans.keySet());
         }
         return args.length > 1 ? List.of() : ACTIONS.stream().filter(a -> a.startsWith(typed)).toList();
     }
@@ -89,23 +107,26 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
                 }
                 preview(to, folder, spots, r, level);
             });
+        } else if (action.equals("map") && (args.length == 1 || args.length == 3)) {
+            drawPart(source, args);
         } else if (action.equals("keep") && args.length >= 2 || action.equals("unkeep") && args.length == 2) {
             editKeepList(source, action.equals("keep"), args);
-        } else if (action.equals("confirm") && args.length == 1) {
-            background(to, () -> confirm(to));
+        } else if (action.equals("confirm") && args.length <= 2) {
+            background(to, () -> confirm(to, args.length == 2 ? args[1].toLowerCase(Locale.ROOT) : null));
         } else if (action.equals("cancel") && args.length == 1) {
             background(to, () -> {
                 prepared = null;
                 to.sendMessage(Files.deleteIfExists(Plan.file(getDataPath())) ? "The waiting update is cancelled." : "No update was waiting.");
             });
         } else {
-            to.sendMessage("/chunkrefresh preview [level] [radius] [x z | here] - show what an update would do. Changes nothing");
-            to.sendMessage("The level says what stays outside the radius. Without one it is balanced, or your numbers in config.yml:");
+            to.sendMessage("/chunkrefresh preview [radius] [x z | here] - scan the world and draw a map for each level. Changes nothing");
+            to.sendMessage("The level says what stays outside the radius:");
             Rules.LEVELS.forEach(l -> to.sendMessage("  " + Rules.describe(l)));
+            to.sendMessage("/chunkrefresh map [x z] - draw one place of the last preview in full detail, by default around you");
             to.sendMessage("/chunkrefresh keep <radius> [x z] - always keep an area, by default around you");
             to.sendMessage("/chunkrefresh keep list - show those areas");
             to.sendMessage("/chunkrefresh unkeep <number> - take one off the list");
-            to.sendMessage("/chunkrefresh confirm - do it at the next restart");
+            to.sendMessage("/chunkrefresh confirm <level> - do it at the next restart");
             to.sendMessage("/chunkrefresh cancel - call it off");
         }
     }
@@ -122,6 +143,58 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         if (args.length == 4) return List.of(SpawnFinder.Spot.parse(args[2] + "," + args[3], "from the command"));
         if (args.length == 3) throw new IllegalArgumentException("Give both x and z, such as: /chunkrefresh preview 1000 250 -400");
         return getConfig().getStringList("centers").stream().map(s -> SpawnFinder.Spot.parse(s, "config.yml")).toList();
+    }
+
+    private void drawPart(CommandSourceStack source, String[] args) {
+        CommandSender to = source.getSender();
+        int x, z;
+        try {
+            if (args.length == 3) {
+                x = Integer.parseInt(args[1]);
+                z = Integer.parseInt(args[2]);
+            } else if (to instanceof Player p && p.getWorld().equals(getServer().getWorlds().getFirst())) {
+                x = p.getLocation().getBlockX();
+                z = p.getLocation().getBlockZ();
+            } else {
+                to.sendMessage("Stand in the overworld, or give coordinates: /chunkrefresh map 1500 -300");
+                return;
+            }
+        } catch (NumberFormatException e) {
+            to.sendMessage("Use whole numbers, such as: /chunkrefresh map 1500 -300");
+            return;
+        }
+        background(to, () -> {
+            Decided last = decided;
+            if (last == null) { to.sendMessage("Run /chunkrefresh preview first."); return; }
+            int cx = Math.floorDiv(x, 16), cz = Math.floorDiv(z, 16);
+            int[] area = {cx - PART, cz - PART, cx + PART, cz + PART};
+            Terrain terrain = new Terrain(1, ChunkRefresh::mapColor);
+            List<int[]> there = Chunks.draw(last.dim, area, terrain, threads());
+            if (there.isEmpty()) { to.sendMessage("No saved chunks there."); return; }
+            to.sendMessage("Maps of the " + (PART * 32 + 16) + " by " + (PART * 32 + 16) + " blocks around " + x + ", " + z + ":");
+            for (String level : last.kept.keySet()) {
+                PreviewMap map = new PreviewMap(terrain, "LEVEL: " + level);
+                for (int[] c : there) map.add(c[0], c[1], last.kind(level, c[0], c[1]));
+                Path picture = getDataPath().resolve("detail-" + level + ".png");
+                map.save(picture);
+                to.sendMessage("  " + picture);
+            }
+        });
+    }
+
+    /** How far a detail map reaches to each side, in chunks. */
+    private static final int PART = 40;
+
+    /** Half of the cores at most, to leave some for the players. */
+    private static int threads() { return Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 4); }
+
+    /** The color of a block on the game's own maps, or 0 if those look through it. */
+    private static int mapColor(String block) {
+        try {
+            return org.bukkit.Bukkit.createBlockData(block).getMapColor().asRGB();
+        } catch (IllegalArgumentException e) {
+            return 0;   // not a block of this version
+        }
     }
 
     private java.io.File keepFile() { return getDataPath().resolve("keep.yml").toFile(); }
@@ -195,61 +268,63 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         Path server = Path.of("").toAbsolutePath();
         if (!world.toRealPath().startsWith(server.toRealPath()))
             throw new IOException("the world is outside the server folder, so a backup would miss it: " + world);
-        Rules rules = new Rules(Math.max(0, getConfig().getDouble("keep-played-minutes", 5)),
+        Rules custom = new Rules(Math.max(0, getConfig().getDouble("keep-played-minutes", 5)),
             Math.clamp(getConfig().getInt("keep-buffer-chunks", 3), 0, 32),
             !getConfig().getBoolean("keep-placed-blocks", true) ? Rules.Builds.NONE
                 : getConfig().getBoolean("keep-cave-torches", false) ? Rules.Builds.ALL : Rules.Builds.CLEAR,
             Math.clamp(getConfig().getInt("placed-blocks-buffer-chunks", 1), 0, 32),
             getConfig().getBoolean("keep-entities", true) ? Rules.Entities.ALL : Rules.Entities.NONE);
-        if (level != null) rules = Rules.of(level);
-        else if (!getConfig().contains("keep-cave-torches", true)) rules = rules.fromOldConfig();
+        if (!getConfig().contains("keep-cave-torches", true)) custom = custom.fromOldConfig();
+        Map<String, Rules> levels = new LinkedHashMap<>();
+        for (String l : level == null ? Rules.LEVELS : List.of(level)) levels.put(l, Rules.of(l));
+        if (level == null && custom.isCustom()) levels.put(Rules.CUSTOM, custom);
         Path backups = server.resolve(getConfig().getString("backup-folder", "update-backups")).normalize();
         if (server.startsWith(backups)) throw new IOException("backup-folder cannot contain the server folder");
         Files.createDirectories(backups);
         if (!Files.isWritable(backups)) throw new IOException("cannot write to " + backups);
 
-        to.sendMessage("Level " + rules.describe());
         to.sendMessage("Scanning chunks, this can take a few minutes...");
         List<KeepList.Area> areas = KeepList.load(keepFile());
         double[][] centers = Stream.concat(spots.stream().map(s -> new double[] {s.x(), s.z()}),
             areas.stream().map(a -> new double[] {a.x(), a.z(), a.radius()})).toArray(double[][]::new);
         Chunks.Dimension dim = Chunks.findOverworld(world);
-        int threads = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 4);   // leave cores for the players
+        Terrain terrain = new Terrain(PreviewMap.blocksPerPixel(Chunks.longestSide(dim)), ChunkRefresh::mapColor);
         long started = System.nanoTime();
-        Map<Long, PreviewMap.Kind> kept;
+        List<Map<Long, PreviewMap.Kind>> kept;
         try (ScanProgress progress = to instanceof Player ? ScanProgress.bar(to) : ScanProgress.lines(to::sendMessage, 5000)) {
-            kept = Chunks.findProtected(dim, world, centers, radius, rules, threads, progress, to::sendMessage);
+            kept = Chunks.findProtected(dim, world, centers, radius, List.copyOf(levels.values()), threads(), terrain, progress, to::sendMessage);
         }
-        PreviewMap map = new PreviewMap();
-        double[][] chosen = Arrays.copyOf(centers, spots.size());
-        Map<PreviewMap.Kind, Integer> counts = new EnumMap<>(PreviewMap.Kind.class);
-        long[] n = Chunks.trim(dim, centers, radius, kept, false, (cx, cz, removed) -> {
-            PreviewMap.Kind kind = removed ? PreviewMap.Kind.REMOVED : Chunks.inside(cx, cz, chosen, radius) ? PreviewMap.Kind.NEAR
-                : kept.getOrDefault(Chunks.key(cx, cz), PreviewMap.Kind.LISTED);
-            map.add(cx, cz, kind);
-            counts.merge(kind, 1, Integer::sum);
-        });
         to.sendMessage(String.format(Locale.ROOT, "Scan finished in %.1f seconds.", (System.nanoTime() - started) / 1e9));
-        to.sendMessage(String.format(Locale.ROOT, "Keeping %.0f blocks around:", radius));
+        to.sendMessage(String.format(Locale.ROOT, "Every level keeps %.0f blocks around:", radius));
         spots.forEach(s -> to.sendMessage("  " + s.x() + ", " + s.z() + " (" + s.source() + ")"));
         areas.forEach(a -> to.sendMessage("  " + a + " from your keep list"));
-        to.sendMessage("About " + n[0] + " overworld chunks would be removed and generated again, " + n[1] + " stay. Chunks not saved to disk yet are not counted.");
-        counts.remove(PreviewMap.Kind.REMOVED);
-        if (!counts.isEmpty()) to.sendMessage("Why they stay, in chunks:");
-        counts.forEach((kind, count) -> to.sendMessage("  " + kind.label.substring("KEPT: ".length()).toLowerCase(Locale.ROOT) + ": " + count));
-        List<long[]> farAreas = Chunks.farAreas(kept.keySet(), centers, radius);
-        if (!farAreas.isEmpty()) {
-            to.sendMessage(farAreas.size() + " areas outside the radius stay. Largest:");
-            farAreas.stream().limit(8).forEach(a -> to.sendMessage("  around " + a[1] + ", " + a[2] + " (" + a[0] + " chunks)"));
-        }
 
-        Path picture = getDataPath().resolve("preview-map.png");
-        try {
-            map.save(picture);
-            to.sendMessage("Map: " + picture + " (red is removed, the rest stays)");
-        } catch (IOException e) {
-            to.sendMessage("The map could not be saved: " + e.getMessage());   // the update does not need it
+        Map<String, Map<Long, PreviewMap.Kind>> byLevel = new LinkedHashMap<>();
+        for (String l : levels.keySet()) byLevel.put(l, kept.get(byLevel.size()));
+        Decided now = new Decided(dim, Arrays.copyOf(centers, spots.size()), centers, radius, byLevel);
+        decided = now;
+        for (String l : levels.keySet()) {
+            PreviewMap map = new PreviewMap(terrain, "LEVEL: " + l);
+            Map<PreviewMap.Kind, Integer> counts = new EnumMap<>(PreviewMap.Kind.class);
+            long[] n = Chunks.trim(dim, centers, radius, byLevel.get(l), false, (cx, cz, removed) -> {
+                PreviewMap.Kind kind = now.kind(l, cx, cz);
+                map.add(cx, cz, kind);
+                counts.merge(kind, 1, Integer::sum);
+            });
+            counts.remove(PreviewMap.Kind.REMOVED);
+            to.sendMessage(Rules.describe(l));
+            to.sendMessage("  About " + n[0] + " chunks are removed and generated again, " + n[1] + " stay" + counts.entrySet().stream()
+                .map(e -> e.getKey().label.substring("KEPT: ".length()).toLowerCase(Locale.ROOT) + " " + e.getValue())
+                .collect(Collectors.joining(", ", " (", ").")));
+            Path picture = getDataPath().resolve("preview-" + l + ".png");
+            try {
+                map.save(picture);
+                to.sendMessage("  Map: " + picture);
+            } catch (IOException e) {
+                to.sendMessage("  The map could not be saved: " + e.getMessage());   // the update does not need it
+            }
         }
+        to.sendMessage("On the maps, red is removed and the rest stays. Chunks not saved to disk yet are not counted.");
 
         PaperBuild build = null;
         String jar = "";
@@ -267,17 +342,24 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
                 Arrays.stream(getServer().getPluginManager().getPlugins()).filter(p -> p != this).map(Plugin::getName).toList()));
         }
         to.sendMessage("Backup: " + PendingUpdate.gigabytes(PendingUpdate.folderSize(server, backups)) + " to " + backups);
-        prepared = new Prepared(new Plan(world, centers, radius, rules, backups, jar, "", "",
-            build == null ? "" : build.label(), ""), build);
+        Map<String, Plan> plans = new LinkedHashMap<>();
+        for (var l : levels.entrySet())
+            plans.put(l.getKey(), new Plan(world, centers, radius, l.getValue(), backups, jar, "", "", build == null ? "" : build.label(), ""));
+        prepared = new Prepared(plans, build);
+        to.sendMessage("To see one place in full detail: /chunkrefresh map <x> <z>");
         to.sendMessage("Something red that should stay? Stand there, run /chunkrefresh keep 200 and preview again.");
-        to.sendMessage("Too much or too little stays? Try another level: /chunkrefresh preview " + String.join(" | ", Rules.LEVELS));
-        to.sendMessage("Nothing has changed yet. To go ahead: /chunkrefresh confirm");
+        to.sendMessage("Nothing has changed yet. Compare the maps, then go ahead with: /chunkrefresh confirm " + String.join(" | ", plans.keySet()));
     }
 
-    private void confirm(CommandSender to) throws IOException, InterruptedException {
+    private void confirm(CommandSender to, String level) throws IOException, InterruptedException {
         Prepared p = prepared;
         if (p == null) { to.sendMessage("Run /chunkrefresh preview first."); return; }
-        Plan plan = p.plan;
+        if (level == null && p.plans.size() == 1) level = p.plans.keySet().iterator().next();
+        Plan plan = level == null ? null : p.plans.get(level);
+        if (plan == null) {
+            to.sendMessage((level == null ? "Which level?" : "The last preview has no level " + level + ".") + " Use: /chunkrefresh confirm " + String.join(" | ", p.plans.keySet()));
+            return;
+        }
         if (p.build != null) {
             String name = "paper-" + p.build.version() + "-" + p.build.id() + ".jar";
             to.sendMessage("Downloading " + p.build.label() + "...");
@@ -287,7 +369,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         }
         plan.save(Plan.file(getDataPath()));
         prepared = null;
-        to.sendMessage("Ready. Restart the server when it suits you. The next start makes the backup and removes the chunks"
+        to.sendMessage("Ready, with level " + level + ". Restart the server when it suits you. The next start makes the backup and removes the chunks"
             + (p.build == null ? "." : ", then stops. Start it once more to run the new version."));
     }
 

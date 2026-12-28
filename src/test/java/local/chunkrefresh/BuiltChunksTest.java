@@ -84,8 +84,11 @@ final class BuiltChunksTest {
         Rules changed = new Rules(30, 1, Rules.Builds.CLEAR, 1, Rules.Entities.ALL);
         assertEquals(Rules.of("balanced"), new Rules(5, 3, Rules.Builds.CLEAR, 1, Rules.Entities.ALL).fromOldConfig());
         assertEquals(changed, changed.fromOldConfig());
-        for (String level : Rules.LEVELS) assertTrue(Rules.of(level).describe().startsWith(level + ":"));
-        assertTrue(changed.describe().startsWith("your own"));
+        for (String level : Rules.LEVELS) {
+            assertTrue(Rules.describe(level).startsWith(level + ":"));
+            assertFalse(Rules.of(level).isCustom());
+        }
+        assertTrue(changed.isCustom());
     }
 
     @Test void naturalLookalikesDoNotCount() {

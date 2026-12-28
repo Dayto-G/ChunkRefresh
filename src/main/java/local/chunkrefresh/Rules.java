@@ -21,6 +21,9 @@ record Rules(double minutes, int buffer, Builds builds, int placedBuffer, Entiti
     /** The levels to choose from, from keeping the most to the least. */
     static final List<String> LEVELS = List.of("careful", "balanced", "fresh");
 
+    /** The name for the numbers in config.yml, if someone changed those. */
+    static final String CUSTOM = "custom";
+
     private static final Rules CAREFUL = new Rules(5, 3, Builds.ALL, 1, Entities.ALL);
     /** Also the numbers in config.yml. Play time also counts far from the player, so an evening in one cave must stay below the minutes. */
     private static final Rules BALANCED = new Rules(120, 1, Builds.CLEAR, 1, Entities.ALL);
@@ -36,14 +39,13 @@ record Rules(double minutes, int buffer, Builds builds, int placedBuffer, Entiti
         return switch (level) {
             case "careful" -> "careful: keeps the most. Everything balanced keeps, plus explored caves and anywhere players spent 5 minutes.";
             case "balanced" -> "balanced: the normal choice. Keeps roads, builds, pets, portals and places where players spent 2 hours. Explored caves are renewed.";
+            case CUSTOM -> CUSTOM + ": your own numbers from config.yml.";
             default -> "fresh: the most new land. Keeps only your keep list, portals, pets, and where players log out or respawn. Far roads and bases are removed!";
         };
     }
 
-    /** The description of the level with these rules, if they are not numbers of the server's own. */
-    String describe() {
-        return LEVELS.stream().filter(l -> equals(of(l))).findFirst().map(Rules::describe).orElse("your own numbers from config.yml.");
-    }
+    /** Whether these are other numbers than those of the levels. */
+    boolean isCustom() { return !BY_LEVEL.containsValue(this); }
 
     /** A config.yml from before 1.2 still holds the old numbers. Only numbers that someone changed stay in use. */
     Rules fromOldConfig() { return equals(OLD_DEFAULT) ? BALANCED : this; }

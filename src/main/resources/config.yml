@@ -12,8 +12,8 @@ centers: []
 # With no centers set, also look for spawns saved by other plugins (EssentialsX and similar).
 find-plugin-spawns: true
 
-# The settings from here to keep-entities decide what stays farther out. They start as the balanced level.
-# A level in the command, such as "/chunkrefresh preview fresh", ignores them.
+# The settings from here to keep-entities are your own numbers. They start the same as the balanced level.
+# If you change them, the preview also shows them as a fourth level, "custom".
 
 # Chunks where players spent at least this many minutes are kept, in case something is built there. 0 turns this off.
 # The time also counts up to about 128 blocks away from the player, so low numbers keep a lot.

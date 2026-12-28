@@ -7,21 +7,21 @@ Needs Paper 26.3 or newer, Java 25, and Linux.
 ## Use
 
 1. [Download the latest JAR](https://github.com/Dayto-G/ChunkRefresh/releases/latest), put it in `plugins/` and restart.
-2. Run `/chunkrefresh preview`. It changes nothing. It shows what would stay and go, and saves [a map](#the-map).
-3. Look at the map. Red goes, everything else stays. If something you want is red, stand there, run `/chunkrefresh keep 200` and preview again.
-4. Run `/chunkrefresh confirm`. It downloads Paper and saves the plan.
+2. Run `/chunkrefresh preview`. It changes nothing. It scans the world once and draws [a map](#the-maps) for each of the three levels: careful, balanced and fresh.
+3. Compare the maps. Red is removed, everything else stays. If something you want is red, stand there, run `/chunkrefresh keep 200` and preview again.
+4. Choose a level, such as `/chunkrefresh confirm balanced`. It downloads Paper and saves the plan.
 5. Restart the server. Before the world opens, the plugin backs up the whole server folder, removes the chunks, replaces the Paper JAR and stops.
 6. Start the server again. It now runs the new version. A service or panel that restarts the server after a failure does this by itself.
 
 `/chunkrefresh cancel` calls off a confirmed update before the restart.
 
-That is all you need. To keep more or less, read about the three levels.
+That is all you need. The three levels are explained next.
 
 ## The three levels
 
 Everything within the radius of spawn always stays. The level decides what stays **outside** it. The more stays, the less new terrain you get.
 
-- **Balanced** is the normal choice, and what you get if you name no level. Roads and bases stay, explored caves are renewed.
+- **Balanced** is the normal choice. Roads and bases stay, explored caves are renewed.
 - **Careful** is for when you would rather keep too much than lose something.
 - **Fresh** is for big updates, when you want as much new terrain as possible. **Far roads and bases are removed**, so put the ones you want on the keep list first.
 
@@ -39,13 +39,13 @@ Everything within the radius of spawn always stays. The level decides what stays
 | A single torch in the wild | stays | **removed** | **removed** |
 | Land where nobody did anything | **removed** | **removed** | **removed** |
 
-The same made-up world with each level. Red is removed, everything else stays. Blue is play time and yellow is placed blocks, so the yellow line is a road and the blue area with a yellow square is a base:
+The same test world with each level. Red is removed. The green outline is the radius around spawn, yellow is placed blocks (here a road and houses), blue is play time and turquoise is a pet:
 
 ![The same world with the three levels](docs/levels.png)
 
 "Removed" means that the game generates that land again when someone goes there. Some chunks around each kept place stay too: 1 with balanced and fresh, 3 with careful (1 around placed blocks).
 
-To pick a level, put its name in the command: `/chunkrefresh preview fresh`. Try all three and compare the maps, because a preview changes nothing. `confirm` uses the last preview.
+The preview shows all three, and you choose when you confirm: `/chunkrefresh confirm fresh`. To look at only one level, name it in the preview: `/chunkrefresh preview fresh`.
 
 ## Choosing what to keep
 
@@ -83,7 +83,7 @@ The preview shows how many chunks each of these keeps.
 
 ### Your own numbers
 
-A preview without a level uses these settings from `plugins/ChunkRefresh/config.yml`. They start as balanced. Naming a level ignores them.
+If the three levels do not fit, change these settings in `plugins/ChunkRefresh/config.yml`. The preview then also shows a fourth level, `custom`, with your numbers. They start as balanced.
 
 | Setting | Balanced | Meaning |
 | --- | --- | --- |
@@ -105,13 +105,19 @@ A preview without a level uses these settings from `plugins/ChunkRefresh/config.
 
 The list is saved in `plugins/ChunkRefresh/keep.yml`. Run the preview again after changing it.
 
-## The map
+## The maps
 
-Each preview saves `plugins/ChunkRefresh/preview-map.png`. Every square is a chunk, north is up, and the numbers are block coordinates. Red goes, everything else stays. If a road or base is red, add it to the keep list and run the preview again.
+Each preview saves `preview-careful.png`, `preview-balanced.png` and `preview-fresh.png` in `plugins/ChunkRefresh/`. They show your own saved world from above, with your roads and buildings, not what the seed would generate. North is up, and the numbers are block coordinates.
+
+- **Red**: removed and generated again.
+- **Normal colors**: stays. The color of the outline tells why, and the list below the map explains the colors.
+- **Plain red without terrain**: chunks that the game had only started to generate.
 
 ![Example of a preview map](docs/preview-map.png)
 
-*An example, not a real world.*
+*A test world.*
+
+A small world is drawn with one pixel per block. In larger worlds a pixel covers more blocks, and blocks that people build with are shown first, so roads stay visible. To see one place in full detail, use `/chunkrefresh map 1500 -300`, or `/chunkrefresh map` for where you stand. That draws the area around it, about 1300 by 1300 blocks, for each level of the last preview.
 
 ## The scan
 

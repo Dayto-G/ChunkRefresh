@@ -18,14 +18,20 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 
 /** Carries out a confirmed plan. Runs at server start, before any world is loaded. */
 final class PendingUpdate {
     enum Result { NOTHING_PENDING, SKIPPED_UNCHANGED, DONE_TRIM_ONLY, DONE_NEW_JAR, FAILED_PARTWAY }
+
+    /** Most disks finish sooner with a few files at a time. */
+    private static final int COPY_THREADS = 4;
 
     private PendingUpdate() {}
 
@@ -55,8 +61,8 @@ final class PendingUpdate {
         try {
             Chunks.Dimension dim = Chunks.findOverworld(plan.world());
             log.accept("Finding chunks to remove...");
-            Map<Long, PreviewMap.Kind> kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), plan.rules(),
-                Math.clamp(Runtime.getRuntime().availableProcessors(), 1, 8), ScanProgress.lines(log, 5000), log);   // nobody is playing yet
+            Map<Long, PreviewMap.Kind> kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), List.of(plan.rules()),
+                Math.clamp(Runtime.getRuntime().availableProcessors(), 1, 8), null, ScanProgress.lines(log, 5000), log).getFirst();   // nobody is playing yet
             long[] n = Chunks.trim(dim, plan.centers(), plan.radius(), kept, true, (x, z, removed) -> { });
             log.accept("Removed " + n[0] + " chunks, kept " + n[1] + ".");
             if (!plan.jar().isEmpty()) {
@@ -97,17 +103,19 @@ final class PendingUpdate {
         String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
         Path partial = backups.resolve(name + "-incomplete");
         log.accept("Backing up " + gigabytes(size) + ". Do not stop the server...");
+        List<Path> files = new ArrayList<>();
         walk(server, backups, new SimpleFileVisitor<>() {
             @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
                 Files.createDirectories(partial.resolve(server.relativize(d)));
                 return FileVisitResult.CONTINUE;
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
-                if (!Files.isRegularFile(f)) return FileVisitResult.CONTINUE;
-                Files.copy(f, partial.resolve(server.relativize(f)), StandardCopyOption.COPY_ATTRIBUTES);
+                if (Files.isRegularFile(f)) files.add(f);
                 return FileVisitResult.CONTINUE;
             }
         });
+        Chunks.runAll(files.stream().<Callable<Path>>map(f -> () ->
+            Files.copy(f, partial.resolve(server.relativize(f)), StandardCopyOption.COPY_ATTRIBUTES)).toList(), COPY_THREADS, p -> { });
         Path done = backups.resolve(name);
         Files.move(partial, done);
         log.accept("Backup finished: " + done);

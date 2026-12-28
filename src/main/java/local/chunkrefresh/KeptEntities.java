@@ -4,10 +4,10 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** Finds chunks holding entities that players own, named or put there. */
@@ -22,36 +22,35 @@ final class KeptEntities {
 
     private KeptEntities() {}
 
-    /** @param structures null to look only for animals and named mobs, not decorations */
-    static List<Long> scan(Path file, int rx, int rz, double[][] centers, double radius, PlacedBlocks structures) throws IOException {
-        List<Long> keep = new ArrayList<>();
+    interface Visitor { void visit(int cx, int cz, boolean decorationsOnly); }
+
+    static void scan(Path file, int rx, int rz, double[][] centers, double radius, PlacedBlocks structures, Visitor keep) throws IOException {
         try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r")) {
             byte[] head = new byte[4096];
             f.readFully(head);
             for (int i = 0; i < 1024; i++) {
                 int location = ByteBuffer.wrap(head).getInt(i * 4), cx = rx * 32 + (i & 31), cz = rz * 32 + (i >> 5);
                 if (location == 0 || Chunks.inside(cx, cz, centers, radius)) continue;
-                boolean found;
                 try {
-                    found = any(Chunks.readChunk(f, location, file.getParent(), cx, cz, Set.of("Entities")).get("Entities"), cx, cz, structures);
+                    Object entities = Chunks.readChunk(f, location, file.getParent(), cx, cz, Set.of("Entities")).get("Entities");
+                    if (any(entities, KeptEntities::belongsToPlayer)) keep.visit(cx, cz, false);
+                    else if (any(entities, e -> isDecoration(e, cx, cz, structures))) keep.visit(cx, cz, true);
                 } catch (IOException | RuntimeException e) {
-                    found = true;   // cannot tell, so keep it
+                    keep.visit(cx, cz, false);   // cannot tell, so keep it
                 }
-                if (found) keep.add(Chunks.key(cx, cz));
             }
         }
-        return keep;
     }
 
-    private static boolean any(Object entities, int cx, int cz, PlacedBlocks structures) {
-        if (!(entities instanceof List<?> list)) return false;
-        for (Object o : list) {
-            if (!(o instanceof Map<?, ?> e)) continue;
-            if (belongsToPlayer(e) || any(e.get("Passengers"), cx, cz, structures)) return true;
-            if (structures != null && e.get("id") instanceof String id && DECORATION.matcher(id).matches() && e.get("Pos") instanceof List<?> p && p.size() == 3
-                && !structures.insideStructure(cx, cz, floor(p.get(0)), floor(p.get(1)), floor(p.get(2)))) return true;
-        }
+    private static boolean any(Object entities, Predicate<Map<?, ?>> wanted) {
+        if (entities instanceof List<?> list)
+            for (Object o : list) if (o instanceof Map<?, ?> e && (wanted.test(e) || any(e.get("Passengers"), wanted))) return true;
         return false;
+    }
+
+    private static boolean isDecoration(Map<?, ?> e, int cx, int cz, PlacedBlocks structures) {
+        return e.get("id") instanceof String id && DECORATION.matcher(id).matches() && e.get("Pos") instanceof List<?> p && p.size() == 3
+            && !structures.insideStructure(cx, cz, floor(p.get(0)), floor(p.get(1)), floor(p.get(2)));
     }
 
     static boolean belongsToPlayer(Map<?, ?> e) {
