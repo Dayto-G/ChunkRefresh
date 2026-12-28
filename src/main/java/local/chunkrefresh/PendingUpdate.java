@@ -55,7 +55,8 @@ final class PendingUpdate {
         try {
             Chunks.Dimension dim = Chunks.findOverworld(plan.world());
             log.accept("Finding chunks to remove...");
-            Set<Long> kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), plan.keepMinutes(), plan.buffer(), log);
+            Set<Long> kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), plan.keepMinutes(), plan.buffer(),
+                Math.clamp(Runtime.getRuntime().availableProcessors(), 1, 8), ScanProgress.lines(log, 5000), log);   // nobody is playing yet
             long[] n = Chunks.trim(dim, plan.centers(), plan.radius(), kept, true);
             log.accept("Removed " + n[0] + " chunks, kept " + n[1] + ".");
             if (!plan.jar().isEmpty()) {

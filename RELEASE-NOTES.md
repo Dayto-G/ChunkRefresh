@@ -1,11 +1,10 @@
-First release of ChunkRefresh: update a Paper server and regenerate the chunks far from spawn, so new terrain such as the 26.4 Ice Caves can appear there.
+A faster scan that shows its progress.
 
-- `/chunkrefresh preview [radius] [x z | here]` shows what would be kept and removed. It changes nothing.
-- `/chunkrefresh confirm` does the update at the next restart, after backing up the whole server folder.
-- `/chunkrefresh cancel` calls it off.
-- Keeps 1000 blocks around spawn by default, and far chunks where players spent at least 5 minutes.
-- Works with Spawnerino and looks up spawns saved by other plugins.
+- The scan reads chunks with less work, reads the disk in larger pieces, and uses several CPU cores. During `/chunkrefresh preview` it uses at most half of the cores, and never more than 4.
+- Players see a progress bar while scanning. The console prints a percentage every 5 seconds.
+- A "Scan finished" message says how long it took.
+- Which chunks are kept and removed has not changed.
 
-Needs Paper 26.3 or newer, Java 25, and Linux. Tested from Paper 26.3 to 26.4.1.
+To update from 1.0.0, stop the server, replace the JAR in `plugins/` and start it again. Your `config.yml` keeps working.
 
-**Removed chunks only come back from the backup, so read the preview first.** Paper 26.4.1 was still a beta when this was released. ChunkRefresh installs only stable Paper builds unless you allow others in `config.yml`.
+Needs Paper 26.3 or newer, Java 25, and Linux.

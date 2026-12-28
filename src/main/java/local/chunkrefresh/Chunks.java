@@ -9,12 +9,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -64,30 +71,20 @@ final class Chunks {
     }
 
     /** Far chunks to keep: played in, unreadable, or holding a player or respawn point, plus a buffer. */
-    static Set<Long> findProtected(Dimension dim, Path world, double[][] centers, double radius, double minutes, int buffer, Consumer<String> log) throws IOException {
+    static Set<Long> findProtected(Dimension dim, Path world, double[][] centers, double radius, double minutes, int buffer, int threads,
+                                   DoubleConsumer progress, Consumer<String> log) throws IOException {
         Set<Long> seeds = new HashSet<>();
-        int[] unreadable = {0};
+        int unreadable = 0;
         long minTicks = Math.round(minutes * 60 * 20);
         if (minutes > 0) {
-            eachRegion(dim.region, (file, rx, rz) -> {
-                try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r")) {
-                    int[] loc = new int[1024];
-                    for (int i = 0; i < 1024; i++) loc[i] = f.readInt();
-                    for (int i = 0; i < 1024; i++) {
-                        int cx = rx * 32 + (i & 31), cz = rz * 32 + (i >> 5);
-                        if (loc[i] == 0 || inside(cx, cz, centers, radius)) continue;
-                        try {
-                            Object t = readChunk(f, loc[i], file.getParent(), cx, cz).get("InhabitedTime");
-                            if (t instanceof Number n && n.longValue() >= minTicks) seeds.add(key(cx, cz));
-                        } catch (IOException | RuntimeException e) {
-                            seeds.add(key(cx, cz));   // cannot tell, so keep it
-                            unreadable[0]++;
-                        }
-                    }
-                }
-            });
+            List<Callable<Scan>> jobs = new ArrayList<>();
+            eachRegion(dim.region, (file, rx, rz) -> jobs.add(() -> scan(file, rx, rz, centers, radius, minTicks)));
+            for (Scan s : runAll(jobs, threads, progress)) {
+                seeds.addAll(s.keep);
+                unreadable += s.unreadable;
+            }
         }
-        if (unreadable[0] > 0) log.accept(unreadable[0] + " far chunks could not be read and will be kept.");
+        if (unreadable > 0) log.accept(unreadable + " far chunks could not be read and will be kept.");
         for (double[] p : playerPositions(world, log)) seeds.add(key(Math.floorDiv((int) Math.floor(p[0]), 16), Math.floorDiv((int) Math.floor(p[1]), 16)));
 
         Set<Long> all = new HashSet<>();
@@ -97,6 +94,57 @@ final class Chunks {
                 for (int dz = -buffer; dz <= buffer; dz++) all.add(key(x + dx, z + dz));
         }
         return all;
+    }
+
+    private record Scan(List<Long> keep, int unreadable) {}
+
+    /** Finds the far chunks of one region file that players spent time in, or that cannot be read. */
+    private static Scan scan(Path file, int rx, int rz, double[][] centers, double radius, long minTicks) throws IOException {
+        List<Long> keep = new ArrayList<>();
+        int unreadable = 0;
+        try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r"); PlayTime reader = new PlayTime()) {
+            byte[] head = new byte[4096];
+            f.readFully(head);
+            ByteBuffer index = ByteBuffer.wrap(head);
+            List<long[]> far = new ArrayList<>();   // {location, chunk x, chunk z}
+            for (int i = 0; i < 1024; i++) {
+                int location = index.getInt(i * 4), cx = rx * 32 + (i & 31), cz = rz * 32 + (i >> 5);
+                if (location != 0 && !inside(cx, cz, centers, radius)) far.add(new long[] {location & 0xffffffffL, cx, cz});
+            }
+            far.sort(Comparator.comparingLong(c -> c[0]));
+            reader.open(f);
+            for (long[] c : far) {
+                int cx = (int) c[1], cz = (int) c[2];
+                try {
+                    Number t = reader.read((int) c[0], file.getParent(), cx, cz);
+                    if (t != null && t.longValue() >= minTicks) keep.add(key(cx, cz));
+                } catch (IOException | RuntimeException e) {
+                    keep.add(key(cx, cz));   // cannot tell, so keep it
+                    unreadable++;
+                }
+            }
+        }
+        return new Scan(keep, unreadable);
+    }
+
+    private static <T> List<T> runAll(List<Callable<T>> jobs, int threads, DoubleConsumer progress) throws IOException {
+        ExecutorService pool = Executors.newFixedThreadPool(threads, Thread.ofPlatform().daemon().name("ChunkRefresh scan ", 1).factory());
+        try {
+            List<T> out = new ArrayList<>();
+            for (Future<T> f : jobs.stream().map(pool::submit).toList()) {
+                out.add(f.get());
+                progress.accept((double) out.size() / jobs.size());
+            }
+            return out;
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof IOException io) throw io;
+            throw new IOException("the scan failed", e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("the scan was interrupted", e);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     /** Where players logged out in the overworld, and where they respawn. */

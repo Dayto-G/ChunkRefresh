@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -93,7 +94,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
     /** Coordinates from the command, or else from config.yml. Empty means: use the spawns. */
     private List<SpawnFinder.Spot> chosenSpots(CommandSourceStack source, String[] args, World overworld) {
         if (args.length == 3 && args[2].equalsIgnoreCase("here")) {
-            if (!(source.getSender() instanceof org.bukkit.entity.Player p) || !p.getWorld().equals(overworld))
+            if (!(source.getSender() instanceof Player p) || !p.getWorld().equals(overworld))
                 throw new IllegalArgumentException("\"here\" only works for a player standing in the overworld.");
             return List.of(new SpawnFinder.Spot(p.getLocation().getBlockX(), p.getLocation().getBlockZ(), "where you stand"));
         }
@@ -135,8 +136,14 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         to.sendMessage("Scanning chunks, this can take a few minutes...");
         double[][] centers = spots.stream().map(s -> new double[] {s.x(), s.z()}).toArray(double[][]::new);
         Chunks.Dimension dim = Chunks.findOverworld(world);
-        Set<Long> kept = Chunks.findProtected(dim, world, centers, radius, minutes, buffer, to::sendMessage);
+        int threads = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 4);   // leave cores for the players
+        long started = System.nanoTime();
+        Set<Long> kept;
+        try (ScanProgress progress = to instanceof Player ? ScanProgress.bar(to) : ScanProgress.lines(to::sendMessage, 5000)) {
+            kept = Chunks.findProtected(dim, world, centers, radius, minutes, buffer, threads, progress, to::sendMessage);
+        }
         long[] n = Chunks.trim(dim, centers, radius, kept, false);
+        to.sendMessage(String.format(Locale.ROOT, "Scan finished in %.1f seconds.", (System.nanoTime() - started) / 1e9));
         to.sendMessage(String.format(Locale.ROOT, "Keeping %.0f blocks around:", radius));
         spots.forEach(s -> to.sendMessage("  " + s.x() + ", " + s.z() + " (" + s.source() + ")"));
         to.sendMessage("About " + n[0] + " overworld chunks would be removed and generated again, " + n[1] + " stay. Chunks not saved to disk yet are not counted.");
