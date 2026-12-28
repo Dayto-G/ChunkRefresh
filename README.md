@@ -22,7 +22,7 @@ Needs Paper 26.3 or newer, Java 25, and Linux. All commands are in the [command 
 
 ## Command center
 
-Every command, by what you want to do. Server operators can use them in the game, or in the console without the `/`.
+Every command, by what you want to do. Server operators can use them in the game, or in the console without the `/`. "Where I stand" only works in the game; the console needs coordinates, such as `chunkrefresh keep 200 1500 -300`.
 
 | I want to... | Type this |
 | --- | --- |
