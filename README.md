@@ -64,7 +64,7 @@ Only the overworld is changed.
 
 ## How it recognises what players made
 
-The preview shows how many chunks each of these keeps.
+The preview tells how many chunks each of these keeps. In the game, point at a level in the chat to see it.
 
 **Play time.** Minecraft saves how long players have been near each chunk, not how often they came. Every visit adds up, and the time also counts for chunks up to about 128 blocks away from the player. That is why the limit is 2 hours with balanced: an hour in a distant cave should not keep everything around it.
 
@@ -148,7 +148,8 @@ Minecraft 26.4 blends new chunks into older ones by itself: it smooths the heigh
 
 ## Good to know
 
-- By default only Paper builds marked STABLE are installed. Set `allow-unstable: true` in `config.yml` to accept others.
+- By default only Paper builds marked STABLE are installed. Until the new version has one, the preview works, but `confirm` asks you to agree first. To use the unfinished version anyway, add `unstable`: `/chunkrefresh confirm balanced unstable`. That counts for this one update. Set `allow-unstable: true` in `config.yml` to never be asked.
+- A preview is forgotten when the server restarts or the keep list changes. Run it again before you confirm.
 - Other plugins are not updated. Check that they support the new version first.
 - The backup needs as much free disk space as the server folder. Delete old backups yourself.
 - If Docker or a panel chooses the Paper version, change it there and set `update-paper: false`. Then the plugin only removes chunks, during the next start.

@@ -16,6 +16,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
@@ -41,8 +43,8 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         }
     }
 
-    /** One plan per level. */
-    private record Prepared(Map<String, Plan> plans, PaperBuild build) {}
+    /** One plan per level, still without a Paper version. */
+    private record Prepared(Map<String, Plan> plans) {}
 
     @Override
     public void onEnable() {
@@ -69,6 +71,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             Prepared p = prepared;
             return p == null ? Rules.LEVELS : List.copyOf(p.plans.keySet());
         }
+        if (args.length == 3 && args[0].equalsIgnoreCase("confirm")) return List.of("unstable");
         return args.length > 1 ? List.of() : ACTIONS.stream().filter(a -> a.startsWith(typed)).toList();
     }
 
@@ -113,8 +116,9 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             drawPart(source, args);
         } else if (action.equals("keep") && args.length >= 2 || action.equals("unkeep") && args.length == 2) {
             editKeepList(source, action.equals("keep"), args);
-        } else if (action.equals("confirm") && args.length <= 2) {
-            background(to, () -> confirm(to, args.length == 2 ? args[1].toLowerCase(Locale.ROOT) : null));
+        } else if (action.equals("confirm") && (args.length <= 2 || args.length == 3 && args[2].equalsIgnoreCase("unstable"))) {
+            reloadConfig();   // someone may just have changed allow-unstable
+            background(to, () -> confirm(to, args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : null, args.length == 3));
         } else if (action.equals("cancel") && args.length == 1) {
             background(to, () -> {
                 prepared = null;
@@ -132,7 +136,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             to.sendMessage("/chunkrefresh keep <radius> [x z] - always keep an area, by default around you");
             to.sendMessage("/chunkrefresh keep list - show those areas");
             to.sendMessage("/chunkrefresh unkeep <number> - take one off the list");
-            to.sendMessage("/chunkrefresh confirm <level> - do it at the next restart");
+            to.sendMessage("/chunkrefresh confirm <level> [unstable] - do it at the next restart. \"unstable\" also accepts an unfinished Paper version");
             to.sendMessage("/chunkrefresh cancel - call it off");
             to.sendMessage("/chunkrefresh undo - go back to how the server was before the last update");
         }
@@ -260,7 +264,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             try {
                 job.run();
             } catch (IOException | RuntimeException e) {
-                to.sendMessage("Stopped: " + e.getMessage());
+                to.sendMessage("Stopped: " + reason(e));
                 getLogger().log(java.util.logging.Level.WARNING, "Command failed", e);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -301,10 +305,10 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         try (ScanProgress progress = to instanceof Player ? ScanProgress.bar(to) : ScanProgress.lines(to::sendMessage, 5000)) {
             kept = Chunks.findProtected(dim, world, centers, radius, List.copyOf(levels.values()), threads(), terrain, progress, to::sendMessage);
         }
-        to.sendMessage(String.format(Locale.ROOT, "Scan finished in %.1f seconds.", (System.nanoTime() - started) / 1e9));
-        to.sendMessage(String.format(Locale.ROOT, "Every level keeps %.0f blocks around:", radius));
-        spots.forEach(s -> to.sendMessage("  " + s.x() + ", " + s.z() + " (" + s.source() + ")"));
-        areas.forEach(a -> to.sendMessage("  " + a + " from your keep list"));
+        PreviewReport report = new PreviewReport(to instanceof Player);
+        report.title((System.nanoTime() - started) / 1e9);
+        report.places(radius, Stream.concat(spots.stream().map(s -> s.x() + ", " + s.z() + " (" + s.source() + ")"),
+            areas.stream().map(a -> a + " (keep list)")).toList());
 
         Map<String, Map<Long, PreviewMap.Kind>> byLevel = new LinkedHashMap<>();
         for (String l : levels.keySet()) byLevel.put(l, kept.get(byLevel.size()));
@@ -319,48 +323,71 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
                 counts.merge(kind, 1, Integer::sum);
             });
             counts.remove(PreviewMap.Kind.REMOVED);
-            to.sendMessage(Rules.describe(l));
-            to.sendMessage("  About " + n[0] + " chunks are removed and generated again, " + n[1] + " stay" + counts.entrySet().stream()
-                .map(e -> e.getKey().label.substring("KEPT: ".length()).toLowerCase(Locale.ROOT) + " " + e.getValue())
-                .collect(Collectors.joining(", ", " (", ").")));
             Path picture = getDataPath().resolve("preview-" + l + ".png");
+            String saved = picture.toString();
             try {
                 map.save(picture);
-                to.sendMessage("  Map: " + picture);
             } catch (IOException e) {
-                to.sendMessage("  The map could not be saved: " + e.getMessage());   // the update does not need it
+                saved = "could not be saved, " + reason(e);   // the update does not need it
             }
+            report.level(new PreviewReport.Level(l, n[0], n[1], counts, saved));
         }
-        to.sendMessage("On the maps, red is removed and the rest stays. Chunks not saved to disk yet are not counted.");
+        report.maps(getDataPath().toString());
 
+        String problem = null;   // the maps are useful anyway, and confirm looks again
         PaperBuild build = null;
-        String jar = "";
-        if (getConfig().getBoolean("update-paper", true)) {
-            String target = getConfig().getString("target-version", "");
-            if (!target.matches("\\d+(\\.\\d+)+")) throw new IOException("target-version in config.yml must look like 26.4.1");
-            if (compareVersions(target, getServer().getMinecraftVersion()) < 0)
-                throw new IOException("a world cannot go back from " + getServer().getMinecraftVersion() + " to " + target);
-            jar = runningJar(server);
-            build = PaperBuild.newest(target, userAgent());
-            to.sendMessage(build.label() + " would replace " + jar + ".");
-            if (!build.stable() && !getConfig().getBoolean("allow-unstable", false))
-                throw new IOException("Paper " + target + " has no STABLE build yet. Wait, or set allow-unstable to true in config.yml.");
-            to.sendMessage("Plugins are not updated. Check these for " + target + " support: " + String.join(", ",
-                Arrays.stream(getServer().getPluginManager().getPlugins()).filter(p -> p != this).map(Plugin::getName).toList()));
+        try {
+            Paper paper = choosePaper(server);
+            build = paper.build;
+            if (needsConsent(paper)) problem = "Paper " + build.version() + " is not stable yet (" + build.channel() + "). Best is to wait.";
+        } catch (IOException e) {
+            problem = reason(e);
         }
-        to.sendMessage("Backup: " + PendingUpdate.gigabytes(PendingUpdate.folderSize(server, backups)) + " to " + backups);
+        report.paper(build == null ? null : build.label(), build == null ? null : build.version(),
+            Arrays.stream(getServer().getPluginManager().getPlugins()).filter(p -> p != this).map(Plugin::getName).toList(),
+            PendingUpdate.gigabytes(PendingUpdate.folderSize(server, backups)) + " to " + server.relativize(backups));
         Map<String, Plan> plans = new LinkedHashMap<>();
         for (var l : levels.entrySet())
-            plans.put(l.getKey(), new Plan(world, centers, radius, l.getValue(), backups, jar, "", "", build == null ? "" : build.label(), ""));
-        prepared = new Prepared(plans, build);
-        to.sendMessage("To see one place in full detail: /chunkrefresh map <x> <z>");
-        to.sendMessage("Something red that should stay? Stand there, run /chunkrefresh keep 200 and preview again.");
-        to.sendMessage("Nothing has changed yet. Compare the maps, then go ahead with: /chunkrefresh confirm " + String.join(" | ", plans.keySet()));
+            plans.put(l.getKey(), new Plan(world, centers, radius, l.getValue(), backups, "", "", "", "", ""));
+        prepared = new Prepared(plans);
+        report.next(List.copyOf(plans.keySet()), problem);
+        report.lines().forEach(to::sendMessage);
     }
 
-    private void confirm(CommandSender to, String level) throws IOException, InterruptedException {
+    /** What the update installs. Without a build, it leaves Paper alone. */
+    private record Paper(PaperBuild build, String jar) {}
+
+    /** Fails with what the server owner has to know if there is no version to install. */
+    private Paper choosePaper(Path server) throws IOException, InterruptedException {
+        if (!getConfig().getBoolean("update-paper", true)) return new Paper(null, "");
+        String target = getConfig().getString("target-version", "");
+        if (!target.matches("\\d+(\\.\\d+)+")) throw new IOException("target-version in config.yml must look like 26.4.1.");
+        if (compareVersions(target, getServer().getMinecraftVersion()) < 0)
+            throw new IOException("a world cannot go back from " + getServer().getMinecraftVersion() + " to " + target + ".");
+        String jar = runningJar(server);
+        PaperBuild build = PaperBuild.newest(target, userAgent());
+        return new Paper(build, jar);
+    }
+
+    /** Whether someone has to agree first, because PaperMC does not call this version stable. */
+    private boolean needsConsent(Paper paper) {
+        return paper.build != null && !paper.build.stable() && !getConfig().getBoolean("allow-unstable", false);
+    }
+
+    private static String unfinished(PaperBuild build) {
+        return "Paper " + build.version() + " has no stable version yet. The newest is build " + build.id() + " (" + build.channel()
+            + "). It can still have bugs that crash the server or damage the world.";
+    }
+
+    private static String reason(Exception e) { return e.getMessage() == null ? e.toString() : e.getMessage(); }
+
+    private void confirm(CommandSender to, String level, boolean unstable) throws IOException, InterruptedException {
         Prepared p = prepared;
-        if (p == null) { to.sendMessage("Run /chunkrefresh preview first."); return; }
+        if (p == null) {
+            to.sendMessage(Files.exists(Plan.file(getDataPath())) ? "An update is already confirmed. It happens at the next restart."
+                : "There is no preview to confirm. A preview is forgotten when the server restarts or the keep list changes. Run /chunkrefresh preview again.");
+            return;
+        }
         if (level == null && p.plans.size() == 1) level = p.plans.keySet().iterator().next();
         if (Files.exists(Undo.file(getDataPath()))) { to.sendMessage("An undo is waiting for the next restart. Run /chunkrefresh cancel first."); return; }
         Plan plan = level == null ? null : p.plans.get(level);
@@ -368,17 +395,32 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             to.sendMessage((level == null ? "Which level?" : "The last preview has no level " + level + ".") + " Use: /chunkrefresh confirm " + String.join(" | ", p.plans.keySet()));
             return;
         }
-        if (p.build != null) {
-            String name = "paper-" + p.build.version() + "-" + p.build.id() + ".jar";
-            to.sendMessage("Downloading " + p.build.label() + "...");
-            p.build.download(getDataPath().resolve(name), userAgent());
-            plan = new Plan(plan.world(), plan.centers(), plan.radius(), plan.rules(), plan.backups(),
-                plan.jar(), name, p.build.sha256(), plan.label(), "");
+        Paper paper;
+        try {
+            paper = choosePaper(Path.of("").toAbsolutePath());
+        } catch (IOException e) {
+            to.sendMessage("Not confirmed: " + reason(e));
+            to.sendMessage("Your preview is still there, so you can confirm again later without a new one, until the server restarts.");
+            return;
+        }
+        PaperBuild build = paper.build;
+        if (needsConsent(paper) && !unstable) {
+            to.sendMessage("Not confirmed. " + unfinished(build));
+            String command = "/chunkrefresh confirm " + level + " unstable";
+            to.sendMessage(Component.text("Best is to wait for the stable version. To use this one anyway: ").append(to instanceof Player
+                ? PreviewReport.button("use it anyway", command, "Puts the command in your chat. Nothing happens until you send it", NamedTextColor.RED) : Component.text(command)));
+            return;
+        }
+        if (build != null) {
+            String name = "paper-" + build.version() + "-" + build.id() + ".jar";
+            to.sendMessage("Downloading " + build.label() + "...");
+            build.download(getDataPath().resolve(name), userAgent());
+            plan = new Plan(plan.world(), plan.centers(), plan.radius(), plan.rules(), plan.backups(), paper.jar, name, build.sha256(), build.label(), "");
         }
         plan.save(Plan.file(getDataPath()));
         prepared = null;
         to.sendMessage("Ready, with level " + level + ". Restart the server when it suits you. The next start makes the backup and removes the chunks"
-            + (p.build == null ? "." : ", then stops. Start it once more to run the new version."));
+            + (build == null ? "." : ", then stops. Start it once more to run the new version."));
     }
 
     private Path overworldFolder() {
