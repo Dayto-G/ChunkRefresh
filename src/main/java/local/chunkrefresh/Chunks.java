@@ -132,7 +132,7 @@ final class Chunks {
                     if (t != null && t.longValue() >= minTicks) {
                         found.get(Kind.PLAYED).add(key(cx, cz));
                     } else if (placed != null && reader.sawTypicalBlock()) {
-                        Map<String, Object> chunk = readChunk(f, (int) c[0], file.getParent(), cx, cz, Set.of("sections", "structures"));
+                        Map<String, Object> chunk = readChunk(f, (int) c[0], file.getParent(), cx, cz, PlacedBlocks.TAGS);
                         switch (placed.inChunk(chunk, cx, cz, t != null && t.longValue() > 0)) {
                             case PORTAL -> found.get(Kind.PORTAL).add(key(cx, cz));
                             case PLACED -> found.get(Kind.BUILT).add(key(cx, cz));

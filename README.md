@@ -32,7 +32,7 @@ Only the overworld is changed.
 | Kept | Chunks kept around it | Setting in `config.yml` |
 | --- | --- | --- |
 | Chunks where players spent at least 5 minutes in total | 3 | `keep-played-minutes`, `keep-buffer-chunks` |
-| Visited chunks with blocks people build with, such as torches, rails, paths, planks and cobblestone | 1 | `keep-placed-blocks`, `placed-blocks-buffer-chunks` |
+| Visited chunks with blocks people build with, such as torches, rails, paths, planks, cobblestone and chests | 1 | `keep-placed-blocks`, `placed-blocks-buffer-chunks` |
 | Lit nether portals and opened end portals | 3 | `keep-placed-blocks` |
 | Pets, named, leashed or saddled mobs, item frames, paintings, armor stands, chest boats and storage minecarts | 3 | `keep-entities` |
 | Places where a player logged out or respawns | 3 | always on |
@@ -43,11 +43,13 @@ Only the overworld is changed.
 
 **Roads and small builds.** That is why ChunkRefresh also looks for blocks that people place. One visit is enough. Blocks inside generated villages, mineshafts, camps and other structures do not count, because the game saves where those are.
 
+**Chests.** A chest that players placed is enough to keep a chunk. Loot chests in structures and dungeons are not, opened or not. They come back with new loot if the same structure generates again, but anything stored in them is lost.
+
 **What it cannot recognise.** Minecraft does not record who placed a block. These are only safe if players spent enough time there, or if you put them on the keep list:
 
 - builds made only of natural blocks, such as dirt, stone, logs or ice, and tunnels
 - things you added inside a village or another structure
-- chests on their own
+- a chest standing on mossy cobblestone, or on cobblestone underground, because that looks like a dungeon
 
 ### The keep list
 

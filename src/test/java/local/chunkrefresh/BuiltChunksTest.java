@@ -43,8 +43,26 @@ final class BuiltChunksTest {
         assertEquals(PlacedBlocks.Found.NOTHING, with("minecraft:cobblestone", true, 0));
     }
 
+    @Test void onlyChestsWithoutLootOrDungeonFloorCount() {
+        assertEquals(PlacedBlocks.Found.PLACED, chest("minecraft:stone", Map.of("id", "minecraft:chest", "x", 3, "y", 65, "z", 2)));
+        assertEquals(PlacedBlocks.Found.NOTHING, chest("minecraft:stone", Map.of("id", "minecraft:chest", "x", 3, "y", 65, "z", 2, "LootTable", "a")));
+        assertEquals(PlacedBlocks.Found.PLACED, chest("minecraft:stone", Map.of("id", "minecraft:chest", "x", 4, "y", 65, "z", 2, "LootTable", "a")));
+        assertEquals(PlacedBlocks.Found.NOTHING, chest("minecraft:mossy_cobblestone", Map.of("id", "minecraft:chest", "x", 3, "y", 65, "z", 2)));
+    }
+
+    /** A chest at x 3, y 65, z 2 with the given block under it. */
+    private PlacedBlocks.Found chest(String floor, Map<String, Object> blockEntity) {
+        long[] data = new long[256];
+        int index = 256 + 2 * 16 + 3;
+        data[index / 16] = 1L << index % 16 * 4;
+        data[index / 16 - 16] = 2L << index % 16 * 4;
+        Map<String, Object> chunk = Map.of("block_entities", List.of(blockEntity), "sections", List.of(Map.of("Y", (byte) 4,
+            "block_states", Map.of("palette", List.of("minecraft:air", "minecraft:chest", floor), "data", data))));
+        return new PlacedBlocks(folder).inChunk(chunk, 0, 0, true);
+    }
+
     @Test void naturalLookalikesDoNotCount() {
-        for (String n : new String[] {"moss_carpet", "pale_moss_carpet", "sandstone_slab", "terracotta", "chest", "oak_log", "packed_ice"})
+        for (String n : new String[] {"moss_carpet", "pale_moss_carpet", "sandstone_slab", "terracotta", "oak_log", "packed_ice"})
             assertFalse(PlacedBlocks.isTypical("minecraft:" + n), n);
     }
 

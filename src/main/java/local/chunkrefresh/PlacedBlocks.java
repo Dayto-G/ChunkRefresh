@@ -22,14 +22,17 @@ final class PlacedBlocks {
     private static final Set<String> PLACED = Set.of("dirt_path", "ladder", "scaffolding", "crafting_table", "furnace", "blast_furnace",
         "smoker", "barrel", "hopper", "dropper", "dispenser", "piston", "sticky_piston", "observer", "repeater", "comparator",
         "redstone_wire", "lever", "redstone_lamp", "glass", "tinted_glass", "bricks", "smooth_stone", "stone_bricks", "bookshelf",
-        "campfire", "soul_campfire", "farmland", "enchanting_table", "anvil", "beacon", "iron_bars", "composter", "lectern", "cobblestone");
+        "campfire", "soul_campfire", "farmland", "enchanting_table", "anvil", "beacon", "iron_bars", "composter", "lectern", "cobblestone",
+        "chest", "trapped_chest", "ender_chest");
     private static final Pattern PLACED_ENDING = Pattern.compile(".*(torch|lantern|rail|_planks|_stairs|_slab|_fence|_fence_gate|_door|_trapdoor"
         + "|_button|_pressure_plate|_sign|_bed|_wool|_carpet|_concrete|_concrete_powder|_stained_glass|_glass_pane|glass_pane"
-        + "|_glazed_terracotta|_banner|candle|_shulker_box)");
+        + "|_glazed_terracotta|_banner|candle|_shulker_box|_copper_chest|copper_chest)");
     /** Only there if a player lit or opened it, wherever it is. Ruined portals generate unlit. */
     private static final Set<String> PORTALS = Set.of("minecraft:nether_portal", "minecraft:end_portal");
     /** Below this, flowing water and lava also make cobblestone. */
     private static final int COBBLESTONE_FROM_Y = 60;
+    /** Chests that also generate. Until someone opens those, they carry a loot table. */
+    private static final Pattern CHEST = Pattern.compile("minecraft:(trapped_|.*copper_)?chest");
     /** Structures deep underground. A road above one is not part of it, so their height counts too. */
     private static final Pattern UNDERGROUND = Pattern.compile(".*(mineshaft|stronghold|trial_chambers|ancient_city).*");
     /** Mineshaft supports reach below the saved box. */
@@ -40,6 +43,8 @@ final class PlacedBlocks {
     private record Box(int x0, int y0, int z0, int x1, int y1, int z1) {
         boolean has(int x, int y, int z) { return x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1; }
     }
+
+    static final Set<String> TAGS = Set.of("sections", "structures", "block_entities");
 
     private final Path regions;
     private final Map<String, List<Box>> structures = new ConcurrentHashMap<>();
@@ -54,7 +59,7 @@ final class PlacedBlocks {
 
     /**
      * Looks at the exact position of every typical block. If no player has been in the chunk, only portals count.
-     * The chunk must have been read with "sections" and "structures".
+     * The chunk must have been read with {@link #TAGS}.
      */
     Found inChunk(Map<String, Object> chunk, int cx, int cz, boolean visited) {
         if (!(chunk.get("sections") instanceof List<?> sections)) return Found.NOTHING;
@@ -71,16 +76,15 @@ final class PlacedBlocks {
             Map<?, ?> section = (Map<?, ?>) s;
             int bottom = ((Number) section.get("Y")).intValue() * 16;
             long[] data = ((Map<?, ?>) section.get("block_states")).get("data") instanceof long[] d ? d : null;
-            int bits = Math.max(4, 32 - Integer.numberOfLeadingZeros(typical.length - 1));
-            int perLong = 64 / bits;
             for (int i = 0; i < 4096; i++) {
-                int id = data == null ? 0 : (int) (data[i / perLong] >>> i % perLong * bits) & (1 << bits) - 1;
+                int id = data == null ? 0 : paletteIndex(data, typical.length, i);
                 if (!typical[id]) continue;
                 int x = cx * 16 + (i & 15), y = bottom + (i >> 8), z = cz * 16 + (i >> 4 & 15);
                 String block = name(palette.get(id));
                 if (PORTALS.contains(block)) return Found.PORTAL;
                 if (!visited || placed) continue;
                 if (block.equals("minecraft:cobblestone") && (dungeon || y < COBBLESTONE_FROM_Y)) continue;
+                if (CHEST.matcher(block).matches() && isGeneratedChest(chunk, sections, x, y, z)) continue;
                 if (boxes.stream().noneMatch(b -> b.has(x, y, z))) placed = true;
             }
         }
@@ -103,6 +107,31 @@ final class PlacedBlocks {
     private static int location(RandomAccessFile f, int cx, int cz) throws IOException {
         f.seek(((cz & 31) * 32 + (cx & 31)) * 4L);
         return f.readInt();
+    }
+
+    /** An unopened chest with loot, or a dungeon chest: dungeons are not saved as structures, but have a cobblestone floor. */
+    private static boolean isGeneratedChest(Map<String, Object> chunk, List<?> sections, int x, int y, int z) {
+        if (chunk.get("block_entities") instanceof List<?> list)
+            for (Object o : list)
+                if (o instanceof Map<?, ?> e && e.containsKey("LootTable") && Integer.valueOf(x).equals(e.get("x"))
+                    && Integer.valueOf(y).equals(e.get("y")) && Integer.valueOf(z).equals(e.get("z"))) return true;
+        String floor = blockAt(sections, x, y - 1, z);
+        return floor.equals("minecraft:cobblestone") || floor.equals("minecraft:mossy_cobblestone");
+    }
+
+    private static String blockAt(List<?> sections, int x, int y, int z) {
+        for (Object s : sections) {
+            List<?> palette = palette(s);
+            if (palette.isEmpty() || ((Number) ((Map<?, ?>) s).get("Y")).intValue() != y >> 4) continue;
+            return name(palette.get(((Map<?, ?>) ((Map<?, ?>) s).get("block_states")).get("data") instanceof long[] data
+                ? paletteIndex(data, palette.size(), (y & 15) << 8 | (z & 15) << 4 | x & 15) : 0));
+        }
+        return "";
+    }
+
+    private static int paletteIndex(long[] data, int paletteSize, int block) {
+        int bits = Math.max(4, 32 - Integer.numberOfLeadingZeros(paletteSize - 1)), perLong = 64 / bits;
+        return (int) (data[block / perLong] >>> block % perLong * bits) & (1 << bits) - 1;
     }
 
     private static List<?> palette(Object section) {

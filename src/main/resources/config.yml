@@ -20,7 +20,7 @@ keep-played-minutes: 5
 keep-buffer-chunks: 3
 
 # Farther out, also keep chunks that players visited, however briefly, and that contain blocks people build with,
-# such as torches, rails, paths, planks and cobblestone. This saves roads and small builds.
+# such as torches, rails, paths, planks, cobblestone and chests. This saves roads and small builds.
 # Blocks inside generated villages, mineshafts and other structures do not count.
 # Chunks with a lit nether portal or an opened end portal are kept too.
 keep-placed-blocks: true
