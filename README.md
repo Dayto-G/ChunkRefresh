@@ -1,15 +1,31 @@
 # ChunkRefresh
 
-A Paper plugin that updates the server to a new Minecraft version and regenerates the chunks far from spawn, so new terrain such as the 26.4 Ice Caves can appear there. Everything near spawn stays as it is.
+## In short
 
-Needs Paper 26.3 or newer, Java 25, and Linux.
+New Minecraft versions add new land, but only in places where nobody has been yet. ChunkRefresh **updates your Paper server** and **makes the land far from spawn new again**, so your players can find the new things without starting a new world.
 
-## Use
+- **Your spawn area stays.** You choose how far around it.
+- **What people made farther away can stay too**: roads, houses, pets, portals. You choose how much.
+- **You see it on a map first.** Red gets new land, the rest stays. Nothing changes until you say so.
+- **A backup is made first**, so you can undo the update. You then lose what players did since.
+
+**How to use it:**
+
+1. [Download it](https://github.com/Dayto-G/ChunkRefresh/releases/latest), put it in your `plugins` folder and restart the server.
+2. Type `/chunkrefresh preview` and look at the maps it makes.
+3. Click the level you like in the chat and press Enter. Not sure? Take **Balanced**.
+4. Restart the server. When it stops by itself, start it once more. Done!
+
+![Red gets new land, the rest stays](docs/levels.png)
+
+Needs Paper 26.3 or newer, Java 25, and Linux. Everything below is the detailed version.
+
+## Step by step
 
 1. [Download the latest JAR](https://github.com/Dayto-G/ChunkRefresh/releases/latest), put it in `plugins/` and restart.
 2. Run `/chunkrefresh preview`. It changes nothing. It scans the world once and draws [a map](#the-maps) for each of the three levels: careful, balanced and fresh.
 3. Compare the maps. Red is removed, everything else stays. If something you want is red, stand there, run `/chunkrefresh keep 200` and preview again.
-4. Choose a level, such as `/chunkrefresh confirm balanced`. It downloads Paper and saves the plan.
+4. Choose a level: click it in the chat and press Enter, or type it, such as `/chunkrefresh confirm balanced`. It downloads Paper and saves the plan.
 5. Restart the server. Before the world opens, the plugin backs up the whole server folder, removes the chunks, replaces the Paper JAR and stops.
 6. Start the server again. It now runs the new version. A service or panel that restarts the server after a failure does this by itself.
 
@@ -39,9 +55,7 @@ Everything within the radius of spawn always stays. The level decides what stays
 | A single torch in the wild | stays | **removed** | **removed** |
 | Land where nobody did anything | **removed** | **removed** | **removed** |
 
-The same test world with each level. Red is removed. The green outline is the radius around spawn, yellow is placed blocks (here a road and houses), blue is play time and turquoise is a pet:
-
-![The same world with the three levels](docs/levels.png)
+The picture at the top shows the same test world with each level. Red is removed. The green outline is the radius around spawn, yellow is placed blocks (here a road and houses), blue is play time and turquoise is a pet.
 
 "Removed" means that the game generates that land again when someone goes there. Some chunks around each kept place stay too: 1 with balanced and fresh, 3 with careful (1 around placed blocks).
 
