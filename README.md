@@ -13,7 +13,7 @@ Needs Paper 26.3 or newer, Java 25, and Linux.
 5. Restart the server. Before the world opens, the plugin backs up the whole server folder, removes the chunks, replaces the Paper JAR and stops.
 6. Start the server again. It now runs the new version. A service or panel that restarts the server after a failure does this by itself.
 
-`/chunkrefresh cancel` calls off a confirmed update before the restart.
+`/chunkrefresh cancel` calls off a confirmed update before the restart. Not happy afterwards? You can [undo](#undo) it.
 
 That is all you need. The three levels are explained next.
 
@@ -125,6 +125,23 @@ Players see a progress bar during the preview, and the console prints a percenta
 
 The preview only counts chunks that are already saved to disk, so the numbers are close but not exact. The update itself scans again while the server is starting.
 
+## Undo
+
+`/chunkrefresh undo` puts the whole server back to how it was right before the last update: all worlds, the players' items, the other plugins and the old Paper version. It first shows what will happen, and only `/chunkrefresh undo confirm` plans it.
+
+1. Run `/chunkrefresh undo`, read the warning, then run `/chunkrefresh undo confirm`.
+2. Restart the server. Before the world opens, the plugin saves the present state in `update-backups/<date>-before-undo/`, puts the backup back and stops.
+3. Start the server again. It runs the old version.
+
+**Everything players did since the update is lost.** It is all or nothing: you cannot undo only one area. `/chunkrefresh cancel` calls it off before the restart.
+
+- If the server stops halfway, for example in a power cut, the next start goes on where it stopped.
+- It needs as much free disk space as the server folder, for saving the present state.
+- ChunkRefresh itself, its settings and your keep list stay as they are, and so do the server logs.
+- If Docker or a panel chooses the Paper version, the undo waits until you put the old version back there.
+
+If the server does not start at all, you can put a backup back by hand: stop the server and replace its files with those in `update-backups/<date>/`. **Delete `plugins/ChunkRefresh/pending.properties` before you start it.** Backups made with version 1.3 or older contain that file, and it would start the update again.
+
 ## Where old and new terrain meet
 
 Minecraft 26.4 blends new chunks into older ones by itself: it smooths the height and matches the biomes at the edge. ChunkRefresh does not have to do anything for that. Some caves, trees and structures can still be cut off there.
@@ -133,7 +150,6 @@ Minecraft 26.4 blends new chunks into older ones by itself: it smooths the heigh
 
 - By default only Paper builds marked STABLE are installed. Set `allow-unstable: true` in `config.yml` to accept others.
 - Other plugins are not updated. Check that they support the new version first.
-- A world opened in a newer version cannot go back. To undo, stop the server and replace its files with those in `update-backups/<date>/`.
 - The backup needs as much free disk space as the server folder. Delete old backups yourself.
 - If Docker or a panel chooses the Paper version, change it there and set `update-paper: false`. Then the plugin only removes chunks, during the next start.
 

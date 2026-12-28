@@ -24,7 +24,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
-    private static final List<String> ACTIONS = List.of("preview", "map", "keep", "unkeep", "confirm", "cancel");
+    private static final List<String> ACTIONS = List.of("preview", "map", "keep", "unkeep", "confirm", "cancel", "undo");
 
     private final AtomicBoolean busy = new AtomicBoolean();
     /** The last preview, from which "confirm" takes a level. */
@@ -49,6 +49,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         saveDefaultConfig();
         registerCommand("chunkrefresh", "Update Paper and regenerate far-away chunks.", this);
         if (Files.exists(Plan.file(getDataPath()))) getLogger().warning("An update is waiting for the next restart.");
+        if (Files.exists(Undo.file(getDataPath()))) getLogger().warning("An undo is waiting for the next restart.");
     }
 
     @Override public String permission() { return "chunkrefresh.use"; }
@@ -63,6 +64,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             if (args.length == 2 + skip) return List.of(getConfig().getString("radius", "1000"));
             return args.length == 3 + skip ? List.of("here") : List.of();
         }
+        if (args.length == 2 && args[0].equalsIgnoreCase("undo")) return List.of("confirm");
         if (args.length == 2 && args[0].equalsIgnoreCase("confirm")) {
             Prepared p = prepared;
             return p == null ? Rules.LEVELS : List.copyOf(p.plans.keySet());
@@ -89,7 +91,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             double r = radius;
             World world = getServer().getWorlds().getFirst();
             Location spawn = world.getSpawnLocation();
-            Path folder = getServer().getWorldContainer().toPath().resolve(world.getName()).toAbsolutePath().normalize();
+            Path folder = overworldFolder();
             List<SpawnFinder.Spot> chosen;
             try {
                 chosen = chosenSpots(source, args, world);
@@ -116,8 +118,12 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         } else if (action.equals("cancel") && args.length == 1) {
             background(to, () -> {
                 prepared = null;
-                to.sendMessage(Files.deleteIfExists(Plan.file(getDataPath())) ? "The waiting update is cancelled." : "No update was waiting.");
+                boolean update = Files.deleteIfExists(Plan.file(getDataPath())), undo = Files.deleteIfExists(Undo.file(getDataPath()));
+                to.sendMessage(undo ? "The waiting undo is cancelled." : update ? "The waiting update is cancelled." : "Nothing was waiting.");
             });
+        } else if (action.equals("undo") && (args.length == 1 || args.length == 2 && args[1].equalsIgnoreCase("confirm"))) {
+            Path folder = overworldFolder();
+            background(to, () -> undo(to, folder, args.length == 2));
         } else {
             to.sendMessage("/chunkrefresh preview [radius] [x z | here] - scan the world and draw a map for each level. Changes nothing");
             to.sendMessage("The level says what stays outside the radius:");
@@ -128,6 +134,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             to.sendMessage("/chunkrefresh unkeep <number> - take one off the list");
             to.sendMessage("/chunkrefresh confirm <level> - do it at the next restart");
             to.sendMessage("/chunkrefresh cancel - call it off");
+            to.sendMessage("/chunkrefresh undo - go back to how the server was before the last update");
         }
     }
 
@@ -355,6 +362,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         Prepared p = prepared;
         if (p == null) { to.sendMessage("Run /chunkrefresh preview first."); return; }
         if (level == null && p.plans.size() == 1) level = p.plans.keySet().iterator().next();
+        if (Files.exists(Undo.file(getDataPath()))) { to.sendMessage("An undo is waiting for the next restart. Run /chunkrefresh cancel first."); return; }
         Plan plan = level == null ? null : p.plans.get(level);
         if (plan == null) {
             to.sendMessage((level == null ? "Which level?" : "The last preview has no level " + level + ".") + " Use: /chunkrefresh confirm " + String.join(" | ", p.plans.keySet()));
@@ -371,6 +379,39 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         prepared = null;
         to.sendMessage("Ready, with level " + level + ". Restart the server when it suits you. The next start makes the backup and removes the chunks"
             + (p.build == null ? "." : ", then stops. Start it once more to run the new version."));
+    }
+
+    private Path overworldFolder() {
+        return getServer().getWorldContainer().toPath().resolve(getServer().getWorlds().getFirst().getName()).toAbsolutePath().normalize();
+    }
+
+    private void undo(CommandSender to, Path world, boolean sure) throws IOException {
+        Path server = Path.of("").toAbsolutePath(), finished = Undo.finishedUpdate(getDataPath());
+        if (!Files.exists(finished)) { to.sendMessage("There is no finished update to undo."); return; }
+        if (Files.exists(Plan.file(getDataPath()))) { to.sendMessage("Another update is waiting for the next restart. Run /chunkrefresh cancel first."); return; }
+        Plan done = Plan.load(finished);
+        Path backup = Path.of(done.finishedBackup());
+        if (!Files.isDirectory(backup)) { to.sendMessage("The backup from before the update is gone: " + backup); return; }
+        String version = Undo.versionOf(backup.resolve(server.relativize(world)));
+        boolean bringsPaper;
+        try {
+            bringsPaper = Files.isRegularFile(backup.resolve(runningJar(server)));
+        } catch (IOException e) {
+            bringsPaper = false;   // started from somewhere else, such as by Docker
+        }
+        if (!sure) {
+            to.sendMessage("Undo puts the whole server back to backup " + backup.getFileName() + ", with Minecraft " + version + ".");
+            to.sendMessage("EVERYTHING SINCE THEN IS LOST, for all players: builds, items, explored land, in every world, and changes to other plugins.");
+            to.sendMessage("The present state is saved first, which takes " + PendingUpdate.gigabytes(PendingUpdate.folderSize(server, done.backups())) + " in " + done.backups());
+            if (!bringsPaper) to.sendMessage("The Paper version of this server is chosen outside the server folder. The undo only starts once you put Paper " + version + " back there.");
+            to.sendMessage("If you are sure: /chunkrefresh undo confirm");
+            return;
+        }
+        new Undo(backup, world, version, bringsPaper, done.backups(), "").save(Undo.file(getDataPath()));
+        prepared = null;
+        to.sendMessage("Ready. The undo happens at the next restart, before the world opens" + (bringsPaper
+            ? ". The server then stops. Start it once more to run Minecraft " + version + "." : ". Put Paper " + version + " back before you start the server again."));
+        to.sendMessage("Changed your mind? /chunkrefresh cancel");
     }
 
     private String userAgent() { return getConfig().getString("user-agent", "ChunkRefresh/1.0"); }

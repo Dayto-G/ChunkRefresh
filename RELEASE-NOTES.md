@@ -1,11 +1,8 @@
-Maps that show your real world, and all three levels at once.
+Undo an update.
 
-- **The maps now show your saved world from above**, with your roads and buildings. Red is removed, normal colors stay.
-- **One preview shows all three levels.** `/chunkrefresh preview` scans once and draws a map each for careful, balanced and fresh. Compare them, then choose with `/chunkrefresh confirm balanced` (or `careful` or `fresh`).
-- **New: `/chunkrefresh map <x> <z>`** draws one place in full detail, or where you stand if you leave out the coordinates.
-- **Faster.** The scan takes less time than before, even though it now draws the world and checks three levels. The backup copies four files at a time.
-- What each level keeps is the same as in 1.2.0.
-
-If you changed the numbers in `config.yml`, they appear as a fourth level called `custom`.
+- **New: `/chunkrefresh undo`** puts the whole server back to how it was right before the last update, with the old Paper version. It shows a warning first, and only `/chunkrefresh undo confirm` plans it for the next restart. **Everything players did since the update is lost.**
+- The present state is saved before the undo, so nothing is gone for good. If the server stops halfway, the next start goes on with the undo.
+- It also works for updates you did with an older version of ChunkRefresh, as long as the backup is still there.
+- **Fixed:** a backup contained the plan of the update. If you put it back by hand, the next start did the update again. With a backup from version 1.3 or older, delete `plugins/ChunkRefresh/pending.properties` before you start the server.
 
 To update, stop the server, replace the JAR in `plugins/` and start it again. Needs Paper 26.3 or newer, Java 25, and Linux.

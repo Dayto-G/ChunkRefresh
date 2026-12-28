@@ -23,6 +23,7 @@ import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 
@@ -31,7 +32,7 @@ final class PendingUpdate {
     enum Result { NOTHING_PENDING, SKIPPED_UNCHANGED, DONE_TRIM_ONLY, DONE_NEW_JAR, FAILED_PARTWAY }
 
     /** Most disks finish sooner with a few files at a time. */
-    private static final int COPY_THREADS = 4;
+    static final int COPY_THREADS = 4;
 
     private PendingUpdate() {}
 
@@ -46,7 +47,7 @@ final class PendingUpdate {
                 throw new IOException("the downloaded Paper jar is damaged");
             Chunks.findOverworld(plan.world());
             if (plan.finishedBackup().isEmpty()) {
-                plan = plan.withBackup(backUp(server, plan.backups(), log));
+                plan = plan.withBackup(backUp(server, plan.backups(), "", Set.of(file.toAbsolutePath()), log));
                 plan.save(file);
             }
         } catch (IOException | RuntimeException e) {
@@ -72,18 +73,18 @@ final class PendingUpdate {
                 Files.move(tmp, jar, StandardCopyOption.REPLACE_EXISTING);
                 log.accept("Installed " + plan.label() + " as " + plan.jar() + ".");
             }
-            Files.move(file, file.resolveSibling("finished.properties"), StandardCopyOption.REPLACE_EXISTING);
+            Files.move(file, Undo.finishedUpdate(dataFolder), StandardCopyOption.REPLACE_EXISTING);
             if (!plan.newJar().isEmpty()) Files.deleteIfExists(dataFolder.resolve(plan.newJar()));
             log.accept("Backup of the server before the update: " + plan.finishedBackup());
             return plan.jar().isEmpty() ? Result.DONE_TRIM_ONLY : Result.DONE_NEW_JAR;
         } catch (IOException | RuntimeException e) {
             log.accept("UPDATE FAILED PARTWAY: " + e);
-            log.accept("The next start tries again. To give up, restore the backup: " + plan.finishedBackup());
+            log.accept("The next start tries again. To give up, delete " + file + " and put the backup back by hand: " + plan.finishedBackup());
             return Result.FAILED_PARTWAY;
         }
     }
 
-    private static void checkUnused(Path world) throws IOException {
+    static void checkUnused(Path world) throws IOException {
         Path lock = world.resolve("session.lock");
         if (!Files.exists(lock)) return;
         try (FileChannel c = FileChannel.open(lock, StandardOpenOption.WRITE); FileLock l = c.tryLock()) {
@@ -94,13 +95,17 @@ final class PendingUpdate {
         throw new IOException("the world is in use by another server");
     }
 
-    /** Copies the server folder. The copy only gets its final name once it is complete. */
-    private static Path backUp(Path server, Path backups, Consumer<String> log) throws IOException {
+    /**
+     * Copies the server folder. The copy only gets its final name once it is complete.
+     *
+     * @param leaveOut files that must not be in it, such as a plan that would run again after someone puts the backup back
+     */
+    static Path backUp(Path server, Path backups, String suffix, Set<Path> leaveOut, Consumer<String> log) throws IOException {
         Files.createDirectories(backups);
         long size = folderSize(server, backups);
         if (Files.getFileStore(backups).getUsableSpace() < size * 1.1)
             throw new IOException("not enough free disk space for a backup of " + gigabytes(size));
-        String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+        String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + suffix;
         Path partial = backups.resolve(name + "-incomplete");
         log.accept("Backing up " + gigabytes(size) + ". Do not stop the server...");
         List<Path> files = new ArrayList<>();
@@ -110,7 +115,7 @@ final class PendingUpdate {
                 return FileVisitResult.CONTINUE;
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
-                if (Files.isRegularFile(f)) files.add(f);
+                if (Files.isRegularFile(f) && !leaveOut.contains(f.toAbsolutePath())) files.add(f);
                 return FileVisitResult.CONTINUE;
             }
         });
@@ -134,7 +139,7 @@ final class PendingUpdate {
 
     static String gigabytes(long bytes) { return String.format(java.util.Locale.ROOT, "%.1f GB", bytes / 1e9); }
 
-    private static void walk(Path root, Path skip, SimpleFileVisitor<Path> v) throws IOException {
+    static void walk(Path root, Path skip, SimpleFileVisitor<Path> v) throws IOException {
         Files.walkFileTree(root, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new SimpleFileVisitor<>() {
             @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
                 return d.equals(skip) ? FileVisitResult.SKIP_SUBTREE : v.preVisitDirectory(d, a);
