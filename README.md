@@ -18,7 +18,32 @@ New Minecraft versions add new land, but only in places where nobody has been ye
 
 ![Red gets new land, the rest stays](docs/levels.png)
 
-Needs Paper 26.3 or newer, Java 25, and Linux. Everything below is the detailed version.
+Needs Paper 26.3 or newer, Java 25, and Linux. All commands are in the [command center](#command-center), and the details come after that.
+
+## Command center
+
+Every command, by what you want to do. Server operators can use them in the game, or in the console without the `/`.
+
+| I want to... | Type this |
+| --- | --- |
+| **Look first** (changes nothing) | |
+| See what would get new land | `/chunkrefresh preview` |
+| Keep a bigger area around spawn, here 2500 blocks | `/chunkrefresh preview 2500` |
+| Keep 2500 blocks around where I stand instead | `/chunkrefresh preview 2500 here` |
+| Zoom in on the map where I stand | `/chunkrefresh map` |
+| **Protect a place** | |
+| Always keep 200 blocks around where I stand | `/chunkrefresh keep 200` |
+| See the places I protected | `/chunkrefresh keep list` |
+| Stop protecting number 2 on that list | `/chunkrefresh unkeep 2` |
+| **Update** (happens at the next restart) | |
+| Keep as much as possible | `/chunkrefresh confirm careful` |
+| Take the normal choice | `/chunkrefresh confirm balanced` |
+| Get the most new land. **Far bases are removed!** | `/chunkrefresh confirm fresh` |
+| **Change my mind** | |
+| Stop it, before the restart | `/chunkrefresh cancel` |
+| Go back, after the update. **What players did since is lost!** | `/chunkrefresh undo` |
+
+After protecting a place, run the preview again. `undo` first explains what will happen and asks you to confirm.
 
 ## Step by step
 
