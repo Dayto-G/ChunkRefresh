@@ -49,7 +49,7 @@ record PaperBuild(String version, int id, String channel, String url, String sha
         Path tmp = to.resolveSibling(to.getFileName() + ".part");
         Files.createDirectories(to.getParent());
         HttpResponse<Path> r = HTTP.send(request(url, userAgent), HttpResponse.BodyHandlers.ofFile(tmp));
-        if (r.statusCode() != 200 || !PendingUpdate.sha256(tmp).equalsIgnoreCase(sha256)) {
+        if (r.statusCode() != 200 || !SafeFiles.sha256(tmp).equalsIgnoreCase(sha256)) {
             Files.delete(tmp);
             throw new IOException("the Paper download failed its check");
         }

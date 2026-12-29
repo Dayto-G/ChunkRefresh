@@ -1,21 +1,38 @@
 package local.chunkrefresh;
 
 import java.io.IOException;
-import java.io.Reader;
-import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Properties;
 import java.util.stream.Collectors;
 
-/** A confirmed update around one or more centers ({x, z}, or {x, z, own radius}), saved so the next server start can carry it out. An empty jar means "trim only". */
+/**
+ * A confirmed update around one or more centers ({x, z}, or {x, z, own radius}), saved so the next server start can carry it out.
+ * An empty jar means "trim only".
+ */
 record Plan(Path world, double[][] centers, double radius, Rules rules, Map<Long, Painting.Mark> painted,
             Path backups, String jar, String newJar, String sha256, String label, String finishedBackup) {
 
     static Path file(Path dataFolder) { return dataFolder.resolve("pending.properties"); }
+
+    /** What a preview decided, not yet confirmed: without paint, and without another Paper version. */
+    static Plan preview(Path world, double[][] centers, double radius, Rules rules, Path backups) {
+        return new Plan(world, centers, radius, rules, Map.of(), backups, "", "", "", "", "");
+    }
+
+    Plan withPaint(Map<Long, Painting.Mark> marks) {
+        return new Plan(world, centers, radius, rules, marks, backups, jar, newJar, sha256, label, finishedBackup);
+    }
+
+    /**
+     * @param jar    the jar that starts the server, and that the new one replaces
+     * @param newJar the name of the downloaded jar in the data folder
+     */
+    Plan withPaper(PaperBuild build, String jar, String newJar) {
+        return new Plan(world, centers, radius, rules, painted, backups, jar, newJar, build.sha256(), build.label(), finishedBackup);
+    }
 
     Plan withBackup(Path done) {
         return new Plan(world, centers, radius, rules, painted, backups, jar, newJar, sha256, label, done.toString());
@@ -24,7 +41,8 @@ record Plan(Path world, double[][] centers, double radius, Rules rules, Map<Long
     void save(Path file) throws IOException {
         Properties p = new Properties();
         p.setProperty("world", world.toString());
-        p.setProperty("centers", Arrays.stream(centers).map(c -> Arrays.stream(c).mapToObj(Double::toString).collect(Collectors.joining(","))).collect(Collectors.joining(";")));
+        p.setProperty("centers", Arrays.stream(centers)
+            .map(c -> Arrays.stream(c).mapToObj(Double::toString).collect(Collectors.joining(","))).collect(Collectors.joining(";")));
         p.setProperty("radius", Double.toString(radius));
         p.setProperty("keep-minutes", Double.toString(rules.minutes()));
         p.setProperty("keep-placed", rules.builds().name());
@@ -39,14 +57,11 @@ record Plan(Path world, double[][] centers, double radius, Rules rules, Map<Long
         p.setProperty("label", label);
         p.setProperty("finished-backup", finishedBackup);
         Files.createDirectories(file.getParent());
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        try (Writer w = Files.newBufferedWriter(tmp)) { p.store(w, "Delete this file to cancel the update"); }
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        SafeFiles.save(file, p, "Delete this file to cancel the update");
     }
 
     static Plan load(Path file) throws IOException {
-        Properties p = new Properties();
-        try (Reader r = Files.newBufferedReader(file)) { p.load(r); }
+        Properties p = SafeFiles.load(file);
         try {
             // The rules with a default are absent in plans confirmed with version 1.0. Version 1.1 wrote true or false.
             Rules rules = new Rules(Double.parseDouble(get(p, "keep-minutes")), Integer.parseInt(get(p, "buffer")),

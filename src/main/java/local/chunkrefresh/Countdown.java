@@ -25,7 +25,8 @@ final class Countdown {
         task = server.getScheduler().runTaskTimer(plugin, () -> {
             if (left[0] > 0) {
                 if (left[0] == seconds || WARN_AT.contains(left[0]))
-                    server.broadcast(Component.text("The server restarts in " + left[0] + (left[0] == 1 ? " second" : " seconds") + (left[0] == seconds ? ". It is back in a few minutes." : "."), NamedTextColor.GOLD));
+                    server.broadcast(Component.text("The server restarts in " + left[0] + (left[0] == 1 ? " second" : " seconds")
+                        + (left[0] == seconds ? ". It is back in a few minutes." : "."), NamedTextColor.GOLD));
                 left[0]--;
                 return;
             }

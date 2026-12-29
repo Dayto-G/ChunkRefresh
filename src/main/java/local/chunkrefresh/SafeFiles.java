@@ -1,0 +1,48 @@
+package local.chunkrefresh;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Properties;
+
+/** Saves files so that nobody ever finds half a file under the real name. */
+final class SafeFiles {
+    private SafeFiles() {}
+
+    interface Content { void writeTo(Path file) throws IOException; }
+
+    /** Writes a new file next to it first, and then lets that take its place. */
+    static void replace(Path file, Content content) throws IOException {
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        content.writeTo(tmp);
+        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    static void save(Path file, Properties p, String comment) throws IOException {
+        replace(file, tmp -> { try (Writer w = Files.newBufferedWriter(tmp)) { p.store(w, comment); } });
+    }
+
+    static Properties load(Path file) throws IOException {
+        Properties p = new Properties();
+        try (Reader r = Files.newBufferedReader(file)) { p.load(r); }
+        return p;
+    }
+
+    static String sha256(Path file) throws IOException {
+        try (InputStream in = Files.newInputStream(file)) {
+            MessageDigest d = MessageDigest.getInstance("SHA-256");
+            byte[] b = new byte[1 << 16];
+            for (int n; (n = in.read(b)) > 0; ) d.update(b, 0, n);
+            return HexFormat.of().formatHex(d.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

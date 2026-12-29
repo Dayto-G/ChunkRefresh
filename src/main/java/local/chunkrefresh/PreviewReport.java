@@ -18,7 +18,7 @@ import net.kyori.adventure.text.format.TextDecoration;
  */
 final class PreviewReport {
     /** @param why chunks that stay, by reason */
-    record Level(String name, long removed, long stay, Map<PreviewMap.Kind, Integer> why, String map) {}
+    record Outcome(Level level, long removed, long stay, Map<PreviewMap.Kind, Integer> why, String map) {}
 
     private static final int MOST_PLACES = 3;
     private static final TextColor QUIET = NamedTextColor.GRAY, TITLE = NamedTextColor.GOLD, WARN = NamedTextColor.YELLOW;
@@ -48,18 +48,20 @@ final class PreviewReport {
     void painted(Map<Long, Painting.Mark> marks) {
         if (marks.isEmpty()) return;
         long keep = marks.values().stream().filter(m -> m == Painting.Mark.KEEP).count();
-        lines.add(Component.text("Painted by hand: ", QUIET).append(Component.text(number(keep) + " keep, " + number(marks.size() - keep) + " renew", NamedTextColor.WHITE)));
+        lines.add(Component.text("Painted by hand: ", QUIET)
+            .append(Component.text(number(keep) + " keep, " + number(marks.size() - keep) + " renew", NamedTextColor.WHITE)));
         lines.add(Component.empty());
     }
 
-    void level(Level l) {
+    void level(Outcome l) {
         List<String> details = new ArrayList<>();
-        details.add(Rules.describe(l.name));
+        details.add(l.level.describe());
         details.add("Stays, in chunks: " + (l.why.isEmpty() ? "nothing" : l.why.entrySet().stream()
-            .map(e -> e.getKey().label.substring("KEPT: ".length()).toLowerCase(Locale.ROOT) + " " + number(e.getValue())).collect(Collectors.joining(", "))));
+            .map(e -> e.getKey().label.substring("KEPT: ".length()).toLowerCase(Locale.ROOT) + " " + number(e.getValue()))
+                .collect(Collectors.joining(", "))));
         details.add("Map: " + l.map);
         long all = Math.max(1, l.removed + l.stay);
-        Component name = Component.text(upper(l.name), color(l.name), TextDecoration.BOLD).append(plain("  " + summary(l.name), QUIET));
+        Component name = Component.text(l.level.name(), l.level.chatColor, TextDecoration.BOLD).append(plain("  " + l.level.summary, QUIET));
         Component numbers = Component.text("  " + number(l.removed) + " renewed", NamedTextColor.RED)
             .append(Component.text(" (" + Math.round(l.removed * 100.0 / all) + "%)", QUIET))
             .append(Component.text("   " + number(l.stay) + " stay", NamedTextColor.GREEN));
@@ -77,8 +79,11 @@ final class PreviewReport {
         lines.add(Component.empty());
         lines.add(Component.text("Maps: ", QUIET).append(Component.text(folder, NamedTextColor.WHITE)));
         Component red = Component.text("  Red becomes new. ", QUIET);
-        lines.add(!hover ? red : red.append(Component.text("Look, paint and choose: ", QUIET)).append(Component.text("[open the map]", NamedTextColor.AQUA, TextDecoration.BOLD)
-            .clickEvent(ClickEvent.runCommand("/chunkrefresh map")).hoverEvent(HoverEvent.showText(Component.text("Opens a big map in front of you. It changes nothing", QUIET)))));
+        lines.add(!hover ? red : red
+            .append(Component.text("Look, paint and choose: ", QUIET))
+            .append(Component.text("[open the map]", NamedTextColor.AQUA, TextDecoration.BOLD)
+            .clickEvent(ClickEvent.runCommand("/chunkrefresh map"))
+                .hoverEvent(HoverEvent.showText(Component.text("Opens a big map in front of you. It changes nothing", QUIET)))));
     }
 
     void paper(String label, String minecraft, List<String> plugins, String backup) {
@@ -93,17 +98,23 @@ final class PreviewReport {
     }
 
     /** @param problem why it cannot be confirmed yet, or null */
-    void next(List<String> levels, String problem) {
+    void next(List<Level> levels, String problem) {
         lines.add(Component.empty());
         if (problem != null) lines.add(Component.text("Not yet: ", WARN, TextDecoration.BOLD).append(plain(problem, WARN)));
         Component choose = Component.text("Choose: ", QUIET);
         if (hover) {
-            for (String l : levels) choose = choose.append(button(upper(l.substring(0, 1)) + l.substring(1), "/chunkrefresh confirm " + l, "Puts the command in your chat. Once you send it, the update is planned", color(l))).append(Component.space());
+            for (Level l : levels) {
+                String name = l.name().charAt(0) + l.toString().substring(1);
+                choose = choose.append(button(name, "/chunkrefresh confirm " + l,
+                    "Puts the command in your chat. Once you send it, the update is planned", l.chatColor)).append(Component.space());
+            }
         } else {
-            choose = choose.append(Component.text("/chunkrefresh confirm " + String.join(" | ", levels), NamedTextColor.WHITE));
+            choose = choose.append(Component.text("/chunkrefresh confirm "
+                + levels.stream().map(Level::toString).collect(Collectors.joining(" | ")), NamedTextColor.WHITE));
         }
         lines.add(choose);
-        lines.add(Component.text("Keep a red place: stand there, then ", QUIET).append(button("keep 200", "/chunkrefresh keep 200", "Keeps 200 blocks around you. Preview again afterwards")));
+        lines.add(Component.text("Keep a red place: stand there, then ", QUIET)
+            .append(button("keep 200", "/chunkrefresh keep 200", "Keeps 200 blocks around you. Preview again afterwards")));
         lines.add(Component.text("Nothing has changed yet.", QUIET));
     }
 
@@ -111,13 +122,15 @@ final class PreviewReport {
 
     /** Runs a command at once. */
     static Component runButton(String text, String command, String help, TextColor color) {
-        return Component.text("[" + text + "]", color, TextDecoration.BOLD).clickEvent(ClickEvent.runCommand(command)).hoverEvent(HoverEvent.showText(Component.text(help, QUIET)));
+        return Component.text("[" + text + "]", color, TextDecoration.BOLD)
+            .clickEvent(ClickEvent.runCommand(command)).hoverEvent(HoverEvent.showText(Component.text(help, QUIET)));
     }
 
     /** Puts a command in the player's chat, without sending it. */
     static Component button(String text, String command, String help, TextColor color) {
         return Component.text("[" + text + "]", color).clickEvent(ClickEvent.suggestCommand(command))
-            .hoverEvent(HoverEvent.showText(Component.text(command, NamedTextColor.WHITE).append(Component.newline()).append(Component.text(help, QUIET))));
+            .hoverEvent(HoverEvent.showText(Component.text(command, NamedTextColor.WHITE)
+                .append(Component.newline()).append(Component.text(help, QUIET))));
     }
 
     private Component button(String text, String command, String help) {
@@ -126,31 +139,14 @@ final class PreviewReport {
 
     private static Component details(Component line, List<String> details) {
         Component all = Component.empty();
-        for (int i = 0; i < details.size(); i++) all = (i == 0 ? all : all.append(Component.newline())).append(Component.text(details.get(i), i == 0 ? NamedTextColor.WHITE : QUIET));
+        for (int i = 0; i < details.size(); i++) {
+            if (i > 0) all = all.append(Component.newline());
+            all = all.append(Component.text(details.get(i), i == 0 ? NamedTextColor.WHITE : QUIET));
+        }
         return line.hoverEvent(HoverEvent.showText(all));
     }
 
     private static Component plain(String text, TextColor color) { return Component.text(text, color).decoration(TextDecoration.BOLD, false); }
-
-    private static String summary(String level) {
-        return switch (level) {
-            case "careful" -> "keeps the most";
-            case "balanced" -> "the normal choice";
-            case "fresh" -> "most new land, far bases go!";
-            default -> "your numbers from config.yml";
-        };
-    }
-
-    private static TextColor color(String level) {
-        return switch (level) {
-            case "careful" -> NamedTextColor.GREEN;
-            case "balanced" -> NamedTextColor.YELLOW;
-            case "fresh" -> NamedTextColor.RED;
-            default -> NamedTextColor.AQUA;
-        };
-    }
-
-    private static String upper(String s) { return s.toUpperCase(Locale.ROOT); }
 
     private static String number(long n) { return String.format(Locale.ROOT, "%,d", n); }
 }

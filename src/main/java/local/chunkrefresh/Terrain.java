@@ -43,7 +43,8 @@ final class Terrain {
     int number(String block) {
         int rgb = mapColor.applyAsInt(block) & 0xffffff;
         // Maps look through torches, rails and glass, but those are what shows a road or a house.
-        if (rgb == 0 && PlacedBlocks.isTypical(block)) rgb = block.contains("torch") || block.contains("lantern") ? 0xffe27a : block.contains("glass") ? 0xb8d8e0 : 0xa8a29a;
+        if (rgb == 0 && PlacedBlocks.isTypical(block))
+            rgb = block.contains("torch") || block.contains("lantern") ? 0xffe27a : block.contains("glass") ? 0xb8d8e0 : 0xa8a29a;
         if (rgb == 0) return 0;
         return numbers.computeIfAbsent(rgb, c -> {
             int n = used.incrementAndGet();

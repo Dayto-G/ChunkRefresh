@@ -7,7 +7,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -82,7 +81,7 @@ final class PreviewMap {
         if (chunks.isEmpty()) return;
         int x0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
         for (long k : chunks.keySet()) {
-            int x = (int) (k >> 32), z = (int) k;
+            int x = Chunks.x(k), z = Chunks.z(k);
             x0 = Math.min(x0, x); x1 = Math.max(x1, x);
             z0 = Math.min(z0, z); z1 = Math.max(z1, z);
         }
@@ -103,8 +102,8 @@ final class PreviewMap {
         for (var e : chunks.entrySet()) {
             Kind kind = e.getValue();
             counts[kind.ordinal()]++;
-            int cx = (int) (e.getKey() >> 32), cz = (int) (long) e.getKey();
-            int px = left + ((int) (e.getKey() >> 32) - x0) / shrink * size, py = top + ((int) (long) e.getKey() - z0) / shrink * size;
+            int cx = Chunks.x(e.getKey()), cz = Chunks.z(e.getKey());
+            int px = left + (Chunks.x(e.getKey()) - x0) / shrink * size, py = top + (Chunks.z(e.getKey()) - z0) / shrink * size;
             // Where chunks share a pixel, show the rarer kinds.
             if (shrink == 1 || pixels[py * width + px] == BACKGROUND || (pixels[py * width + px] & EMPTY - 1) < kind.ordinal()) {
                 byte[] tile = terrain == null ? null : terrain.tile(cx, cz);
@@ -153,7 +152,7 @@ final class PreviewMap {
             y += line;
         }
         height = y;   // drop the unused legend lines
-        write(file);
+        SafeFiles.replace(file, this::writePng);
     }
 
     private void fill(int x, int y, int w, int h, int color) {
@@ -161,7 +160,10 @@ final class PreviewMap {
             for (int i = Math.max(0, x); i < Math.min(width, x + w); i++) pixels[j * width + i] = (byte) color;
     }
 
-    private void text(String s, int x, int y) { letters(s, (column, row) -> fill(x + column * 2 * zoom, y + row * 2 * zoom, 2 * zoom, 2 * zoom, TEXT)); }
+    private void text(String s, int x, int y) {
+        int dot = 2 * zoom;
+        letters(s, (column, row) -> fill(x + column * dot, y + row * dot, dot, dot, TEXT));
+    }
 
     interface Dot { void at(int column, int row); }
 
@@ -177,9 +179,8 @@ final class PreviewMap {
         }
     }
 
-    private void write(Path file) throws IOException {
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        try (OutputStream out = Files.newOutputStream(tmp)) {
+    private void writePng(Path file) throws IOException {
+        try (OutputStream out = Files.newOutputStream(file)) {
             out.write(new byte[] {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'});
             ByteArrayOutputStream header = new ByteArrayOutputStream();
             DataOutputStream h = new DataOutputStream(header);
@@ -204,7 +205,6 @@ final class PreviewMap {
             }
             part(out, "IEND", new byte[0]);
         }
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
     }
 
     private int color(int pixel, byte below, boolean stripe) {

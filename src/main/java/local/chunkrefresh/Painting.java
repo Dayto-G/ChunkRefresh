@@ -3,7 +3,6 @@ package local.chunkrefresh;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
@@ -75,14 +74,13 @@ final class Painting {
     void save(Path file) throws IOException {
         Map<Long, Mark> now = marks();
         if (now.isEmpty()) { Files.deleteIfExists(file); return; }
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, text(now));
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        SafeFiles.replace(file, tmp -> Files.writeString(tmp, text(now)));
     }
 
     /** As "x,z,KEEP x,z,RENEW", in chunks. */
     static String text(Map<Long, Mark> marks) {
-        return marks.entrySet().stream().map(e -> (int) (e.getKey() >> 32) + "," + (int) (long) e.getKey() + "," + e.getValue()).collect(Collectors.joining(" "));
+        return marks.entrySet().stream().map(e -> Chunks.x(e.getKey()) + "," + Chunks.z(e.getKey()) + "," + e.getValue())
+            .collect(Collectors.joining(" "));
     }
 
     static Map<Long, Mark> parse(String text) throws IOException {

@@ -69,11 +69,11 @@ final class MapScreenTest {
     }
 
     private static MapScreen screen() {
-        Map<String, Selection> levels = new LinkedHashMap<>();
-        for (String l : Rules.LEVELS) levels.put(l, selection(Map.of()));
+        Map<Level, Selection> levels = new LinkedHashMap<>();
+        for (Level l : Level.STANDARD) levels.put(l, selection(Map.of()));
         Set<Long> saved = new HashSet<>();
         for (int x = -70; x < 70; x++) for (int z = -70; z < 70; z++) saved.add(Chunks.key(x, z));
-        return new MapScreen(new MapScreen.Scan(levels, saved, new Terrain(16, n -> 0)), "balanced", 0, 0);
+        return new MapScreen(new MapScreen.Scan(levels, saved, new Terrain(16, n -> 0)), Level.BALANCED, 0, 0);
     }
 
     @Test void zoomingKeepsThePlaceUnderTheCrosshair() {

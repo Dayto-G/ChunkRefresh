@@ -65,7 +65,7 @@ final class MapWall implements Listener {
         Terrain read(int[] area, int blocksPerPixel) throws IOException;
 
         /** Asks the player if they are sure, and goes on from there. */
-        void choose(Player player, String level);
+        void choose(Player player, Level level);
     }
 
     private static final int TILES = MapScreen.COLUMNS * MapScreen.ROWS;
@@ -99,7 +99,8 @@ final class MapWall implements Listener {
         /** @param x the position of the player */
         static Place before(double x, double eyeY, double z, int forwardX, int forwardZ) {
             double along = x * forwardX + z * forwardZ, across = x * -forwardZ + z * forwardX;
-            return new Place(forwardX, forwardZ, (int) Math.round(across - MapScreen.COLUMNS / 2.0), (int) Math.floor(eyeY) + 2, (int) Math.floor(along) + 2);
+            return new Place(forwardX, forwardZ, (int) Math.round(across - MapScreen.COLUMNS / 2.0),
+                (int) Math.floor(eyeY) + 2, (int) Math.floor(along) + 2);
         }
 
         /** The block, {x, y, z}, that is some steps closer to the player than the map in this column and row. */
@@ -150,7 +151,7 @@ final class MapWall implements Listener {
     }
 
     /** Opens the map for a player, or moves it if it is open already. */
-    void open(Player player, String level, int x, int z) {
+    void open(Player player, Level level, int x, int z) {
         close(player);
         Place place = null;
         BlockFace ahead = player.getFacing();
@@ -168,7 +169,8 @@ final class MapWall implements Listener {
             player.sendMessage("There is no room for the map here. It needs an open space in front of you, 4 blocks wide and 3 high.");
             return;
         }
-        if (turn != 0) player.sendMessage("There is no room in front of you, so the map is " + (turn == 1 ? "to your right." : turn == 3 ? "to your left." : "behind you."));
+        if (turn != 0) player.sendMessage("There is no room in front of you, so the map is "
+            + (turn == 1 ? "to your right." : turn == 3 ? "to your left." : "behind you."));
         Wall wall = new Wall(player, place, new MapScreen(host.scan(), level, x, z));
         wall.screen.legend(!withoutLegend.contains(player.getUniqueId()));
         try {
@@ -200,7 +202,8 @@ final class MapWall implements Listener {
 
     private void spawn(Wall wall) throws IOException {
         List<MapView> maps = views();
-        BlockFace front = wall.place.forwardX > 0 ? BlockFace.WEST : wall.place.forwardX < 0 ? BlockFace.EAST : wall.place.forwardZ > 0 ? BlockFace.NORTH : BlockFace.SOUTH;
+        BlockFace front = wall.place.forwardX > 0 ? BlockFace.WEST : wall.place.forwardX < 0 ? BlockFace.EAST
+            : wall.place.forwardZ > 0 ? BlockFace.NORTH : BlockFace.SOUTH;
         World world = wall.player.getWorld();
         for (int i = 0; i < TILES; i++) {
             int[] b = wall.place.block(i % MapScreen.COLUMNS, i / MapScreen.COLUMNS, 0);
@@ -336,7 +339,8 @@ final class MapWall implements Listener {
         if (unsaved && tick % 40 == 0) save();
         for (Wall wall : List.copyOf(walls.values())) {
             Player p = wall.player;
-            if (!p.isOnline() || p.isDead() || !p.getWorld().equals(wall.from.getWorld()) || p.getLocation().distance(wall.from) > FURTHEST) { close(p); continue; }
+            if (!p.isOnline() || p.isDead() || !p.getWorld().equals(wall.from.getWorld())
+                || p.getLocation().distance(wall.from) > FURTHEST) { close(p); continue; }
             if (tick % 2 != 0) continue;
             wall.aim = aim(wall);
             long at = wall.aim == null || !wall.screen.onLand(wall.aim[0], wall.aim[1]) ? Long.MIN_VALUE
@@ -345,7 +349,8 @@ final class MapWall implements Listener {
                 wall.drawnAt = at;
                 if (wall.screen.tool() != Tool.MOVE) redraw(wall, false);
             }
-            if (tick % 4 == 0 && wall.aim != null) p.sendActionBar(Component.text(tick < wall.hintUntil ? wall.hint : wall.screen.describe(wall.aim[0], wall.aim[1])));
+            if (tick % 4 != 0 || wall.aim == null) continue;
+            p.sendActionBar(Component.text(tick < wall.hintUntil ? wall.hint : wall.screen.describe(wall.aim[0], wall.aim[1])));
         }
     }
 
@@ -440,7 +445,7 @@ final class MapWall implements Listener {
             return;
         }
         switch (button.action()) {
-            case LEVEL -> screen.level(button.value());
+            case LEVEL -> screen.level(Level.valueOf(button.value()));
             case ZOOM_IN, ZOOM_OUT -> { zoom(wall, button.action() == Action.ZOOM_IN, at); return; }
             case ME -> {
                 screen.center(player.getLocation().getBlockX(), player.getLocation().getBlockZ());
@@ -477,7 +482,8 @@ final class MapWall implements Listener {
         };
         if (mark == Painting.Mark.RENEW) {
             Selection s = screen.selection();
-            if (chunks.removeIf(k -> s.guarded((int) (k >> 32), (int) (long) k))) hint(wall, "Skipped builds, places lit with torches and protected land. Hold Shift to renew those too");
+            if (chunks.removeIf(k -> s.guarded(Chunks.x(k), Chunks.z(k))))
+                hint(wall, "Skipped builds, places lit with torches and protected land. Hold Shift to renew those too");
         }
         if (!goOn && painter == wall) painter = null;
         if (!host.painting().paint(chunks, mark, painter != wall)) return;   // the first change still has to start a stroke of its own

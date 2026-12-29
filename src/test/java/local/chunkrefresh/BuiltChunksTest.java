@@ -22,7 +22,7 @@ final class BuiltChunksTest {
         data[index / 16] = 1L << index % 16 * 4;
         Map<String, Object> chunk = Map.of("sections", List.of(Map.of("Y", (byte) sectionY,
             "block_states", Map.of("palette", List.of("minecraft:air", block), "data", data))));
-        return new PlacedBlocks(folder).inChunk(chunk, 0, 0, visited, Rules.Builds.ALL);
+        return new PlacedBlocks(new Structures(folder)).look(chunk, 0, 0, visited, Rules.Builds.ALL).found();
     }
 
     @Test void findsPlacedBlocksInEveryPaletteFormat() {
@@ -58,7 +58,7 @@ final class BuiltChunksTest {
         data[index / 16 - 16] = 2L << index % 16 * 4;
         Map<String, Object> chunk = Map.of("block_entities", List.of(blockEntity), "sections", List.of(Map.of("Y", (byte) 4,
             "block_states", Map.of("palette", List.of("minecraft:air", "minecraft:chest", floor), "data", data))));
-        return new PlacedBlocks(folder).inChunk(chunk, 0, 0, true, Rules.Builds.ALL);
+        return new PlacedBlocks(new Structures(folder)).look(chunk, 0, 0, true, Rules.Builds.ALL).found();
     }
 
     /** Blocks at y 65 in a row from x 0, below or at the top of a column that is as high as given. */
@@ -66,9 +66,9 @@ final class BuiltChunksTest {
         long[] data = new long[256], heights = new long[37];
         for (int x = 0; x < blocks; x++) data[16] |= 1L << x * 4;
         for (int i = 0; i < 256; i++) heights[i / 7] |= (long) (highest + 1 + 64) << i % 7 * 9;
-        return new PlacedBlocks(folder).inChunk(Map.of("yPos", -4, "Heightmaps", Map.of("MOTION_BLOCKING_NO_LEAVES", heights),
+        return new PlacedBlocks(new Structures(folder)).look(Map.of("yPos", -4, "Heightmaps", Map.of("MOTION_BLOCKING_NO_LEAVES", heights),
             "sections", List.of(Map.of("Y", (byte) 4, "block_states", Map.of("palette", List.of("minecraft:air", block), "data", data)))),
-            0, 0, true, Rules.Builds.CLEAR);
+            0, 0, true, Rules.Builds.CLEAR).found();
     }
 
     @Test void torchesInCavesAreNotClearBuilds() {
@@ -165,21 +165,23 @@ final class BuiltChunksTest {
     @Test void structuresWithManyTorchesAreExplored() throws IOException {
         String id = "minecraft:trial_chambers";
         saveStart(id);
-        PlacedBlocks p = new PlacedBlocks(folder);
+        Structures structures = new Structures(folder);
+        PlacedBlocks p = new PlacedBlocks(structures);
         PlacedBlocks.Look look = p.look(inStructure(id, "minecraft:torch", 9), 0, 0, true, Rules.Builds.CLEAR);
         assertEquals(Map.of(id + "@0", 9), look.inStructures());
         assertEquals(PlacedBlocks.Found.NOTHING, look.found());
-        assertEquals(java.util.Set.of(), p.explored(id + "@0", 7));
-        assertEquals(java.util.Set.of(Chunks.key(0, 0), Chunks.key(1, 0)), p.explored(id + "@0", 9));
+        assertEquals(java.util.Set.of(), structures.explored(id + "@0", 7));
+        assertEquals(java.util.Set.of(Chunks.key(0, 0), Chunks.key(1, 0)), structures.explored(id + "@0", 9));
     }
 
     @Test void restsOfStructuresWithoutTheirStartStaySecret() {
         for (String[] s : new String[][] {{"mineshaft", "oak_planks"}, {"stronghold", "stone_bricks"}, {"trial_chambers", "red_bed"}, {"ancient_city", "gray_wool"}}) {
             String id = "minecraft:" + s[0];
-            PlacedBlocks p = new PlacedBlocks(folder);
+            Structures structures = new Structures(folder);
+            PlacedBlocks p = new PlacedBlocks(structures);
             assertEquals(PlacedBlocks.Found.NOTHING, p.look(inStructure(id, "minecraft:" + s[1], 9), 0, 0, true, Rules.Builds.CLEAR).found(), id);
             assertEquals(PlacedBlocks.Found.PLACED, p.look(inStructure(id, "minecraft:enchanting_table", 1), 0, 0, true, Rules.Builds.CLEAR).found(), id);
-            assertEquals(java.util.Set.of(), p.explored(id + "@0", 999));
+            assertEquals(java.util.Set.of(), structures.explored(id + "@0", 999));
         }
     }
 
@@ -194,17 +196,17 @@ final class BuiltChunksTest {
         long[] data = new long[256];
         data[16] = 0x1111;
         for (int i = 6 * 16; i < 7 * 16; i++) data[i] = 0x2222222222222222L;
-        return new PlacedBlocks(folder).inChunk(Map.of("yPos", -4, "Heightmaps", Map.of(), "sections", List.of(Map.of("Y", (byte) 4,
-            "block_states", Map.of("palette", List.of("minecraft:air", "minecraft:torch", roof), "data", data)))), 0, 0, true, Rules.Builds.CLEAR);
+        return new PlacedBlocks(new Structures(folder)).look(Map.of("yPos", -4, "Heightmaps", Map.of(), "sections", List.of(Map.of("Y", (byte) 4,
+            "block_states", Map.of("palette", List.of("minecraft:air", "minecraft:torch", roof), "data", data)))), 0, 0, true, Rules.Builds.CLEAR).found();
     }
 
     @Test void changedNumbersFromOldConfigsStayInUse() {
         Rules changed = new Rules(30, 1, Rules.Builds.CLEAR, 1, Rules.Entities.ALL);
-        assertEquals(Rules.of("balanced"), new Rules(5, 3, Rules.Builds.CLEAR, 1, Rules.Entities.ALL).fromOldConfig());
+        assertEquals(Level.BALANCED.rules, new Rules(5, 3, Rules.Builds.CLEAR, 1, Rules.Entities.ALL).fromOldConfig());
         assertEquals(changed, changed.fromOldConfig());
-        for (String level : Rules.LEVELS) {
-            assertTrue(Rules.describe(level).startsWith(level + ":"));
-            assertFalse(Rules.of(level).isCustom());
+        for (Level level : Level.STANDARD) {
+            assertTrue(level.describe().startsWith(level + ":"));
+            assertFalse(level.rules.isCustom());
         }
         assertTrue(changed.isCustom());
     }

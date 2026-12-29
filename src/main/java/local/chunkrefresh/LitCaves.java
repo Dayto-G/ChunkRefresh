@@ -82,7 +82,7 @@ final class LitCaves {
     private static List<Long> around(long k, int distance) {
         List<Long> out = new java.util.ArrayList<>();
         for (int dx = -distance; dx <= distance; dx++)
-            for (int dz = -distance; dz <= distance; dz++) out.add(Chunks.key((int) (k >> 32) + dx, (int) k + dz));
+            for (int dz = -distance; dz <= distance; dz++) out.add(Chunks.key(Chunks.x(k) + dx, Chunks.z(k) + dz));
         return out;
     }
 
@@ -143,7 +143,8 @@ final class LitCaves {
                             for (int[] d : SIDES) {
                                 int narrow = straight(x, y, z, d, WIDE - 1, 1, 0);
                                 most = Math.max(most, narrow);
-                                int wide = straight(x, y, z, d, WIDE, 1, 0), gentle = Math.max(straight(x, y, z, d, WIDE - 1, 2, 0), straight(x, y, z, d, WIDE - 1, 2, 1));
+                                int wide = straight(x, y, z, d, WIDE, 1, 0);
+                                int gentle = Math.max(straight(x, y, z, d, WIDE - 1, 2, 0), straight(x, y, z, d, WIDE - 1, 2, 1));
                                 if (wide >= STEPS_IF_WIDE || gentle >= STEPS_IF_GENTLE) return Stairs.WHOLE;
                                 part |= wide >= STEPS_IF_WIDE / 2 || gentle >= STEPS_IF_GENTLE / 2;
                             }

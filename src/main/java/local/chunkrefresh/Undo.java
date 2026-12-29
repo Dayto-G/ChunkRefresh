@@ -1,9 +1,8 @@
 package local.chunkrefresh;
 
 import java.io.IOException;
-import java.io.Reader;
-import java.io.Writer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,6 +44,8 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
 
     static Path finishedUpdate(Path dataFolder) { return dataFolder.resolve("finished.properties"); }
 
+    private Undo withSavedPresent(Path done) { return new Undo(backup, world, version, bringsPaper, backups, done.toString()); }
+
     void save(Path file) throws IOException {
         Properties p = new Properties();
         p.setProperty("backup", backup.toString());
@@ -53,14 +54,11 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
         p.setProperty("brings-paper", Boolean.toString(bringsPaper));
         p.setProperty("backups", backups.toString());
         p.setProperty("saved-present", savedPresent);
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        try (Writer w = Files.newBufferedWriter(tmp)) { p.store(w, "Do not delete this file once the undo has started"); }
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        SafeFiles.save(file, p, "Do not delete this file once the undo has started");
     }
 
     static Undo load(Path file) throws IOException {
-        Properties p = new Properties();
-        try (Reader r = Files.newBufferedReader(file)) { p.load(r); }
+        Properties p = SafeFiles.load(file);
         for (String key : List.of("backup", "world", "version", "brings-paper", "backups", "saved-present"))
             if (p.getProperty(key) == null) throw new IOException(file.getFileName() + " has no " + key);
         return new Undo(Path.of(p.getProperty("backup")), Path.of(p.getProperty("world")), p.getProperty("version"),
@@ -88,15 +86,17 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
                     return Result.WAITING_FOR_OLD_PAPER;
                 }
                 PendingUpdate.waitUntilUnused(undo.world, log);
-                if (!Files.isDirectory(undo.backup.resolve(server.relativize(undo.world)))) throw new IOException("the backup is gone or has no world: " + undo.backup);
+                if (!Files.isDirectory(undo.backup.resolve(server.relativize(undo.world))))
+                    throw new IOException("the backup is gone or has no world: " + undo.backup);
                 checkSpace(server, undo.backup, undo.backups);
-                undo = new Undo(undo.backup, undo.world, undo.version, undo.bringsPaper, undo.backups,
-                    PendingUpdate.backUp(server, undo.backups, "-before-undo", PendingUpdate.unfinishedBackup(dataFolder), Set.of(file.toAbsolutePath()), log).toString());
+                undo = undo.withSavedPresent(Backups.make(server, undo.backups, "-before-undo",
+                    Backups.unfinishedNote(dataFolder), Set.of(file.toAbsolutePath()), log));
                 undo.save(file);
             }
         } catch (IOException | RuntimeException e) {
             log.accept("UNDO CANCELLED, nothing was changed: " + e);
-            Notices.keep(dataFolder, "The undo did NOT happen. Nothing was changed.\nReason: " + Notices.reason(e) + "\nSolve that, then run /chunkrefresh undo again.");
+            Notices.keep(dataFolder, "The undo did NOT happen. Nothing was changed.\nReason: " + Notices.reason(e)
+                + "\nSolve that, then run /chunkrefresh undo again.");
             try {
                 Files.move(file, file.resolveSibling("cancelled-undo.properties"), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e2) {
@@ -111,7 +111,8 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
             if (Files.exists(finished)) Files.move(finished, finished.resolveSibling("undone.properties"), StandardCopyOption.REPLACE_EXISTING);
             Files.delete(file);
             log.accept("The server is back to how it was before the update, with Minecraft " + undo.version + ".");
-            Notices.keep(dataFolder, "The undo worked! You are back on Minecraft " + undo.version + ".\nHow it was just before the undo is saved too: /chunkrefresh undo list");
+            Notices.keep(dataFolder, "The undo worked! You are back on Minecraft " + undo.version
+                + ".\nHow it was just before the undo is saved too: /chunkrefresh undo list");
             log.accept("How it was just before this undo is saved in " + undo.savedPresent);
             return undo.bringsPaper ? Result.DONE_NEW_JAR : Result.DONE;
         } catch (IOException | RuntimeException e) {
@@ -123,8 +124,11 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
 
     /** Fails if there is no room for the undo, which first saves the present state. */
     static void checkSpace(Path server, Path backup, Path backups) throws IOException {
-        long need = (long) (Math.max(PendingUpdate.folderSize(server, backups), PendingUpdate.folderSize(backup, backups)) * 1.1), free = Files.getFileStore(server).getUsableSpace();
-        if (free < need) throw new IOException("not enough free disk space. The undo first saves the present state. It needs " + PendingUpdate.gigabytes(need) + " and there is " + PendingUpdate.gigabytes(free));
+        long largest = Math.max(Backups.folderSize(server, backups), Backups.folderSize(backup, backups));
+        long need = (long) (largest * 1.1), free = Files.getFileStore(server).getUsableSpace();
+        if (free < need)
+            throw new IOException("not enough free disk space. The undo first saves the present state. It needs " + Backups.gigabytes(need)
+                + " and there is " + Backups.gigabytes(free));
     }
 
     private void putBack(Path server, Path dataFolder, Path ownJar) throws IOException {
@@ -133,7 +137,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
         Predicate<Path> leave = f -> f.startsWith(data) || f.equals(own) || f.startsWith(server.resolve("logs")) || f.startsWith(backups);
 
         List<Callable<Void>> copies = new ArrayList<>();
-        PendingUpdate.walk(backup, null, new SimpleFileVisitor<>() {
+        Backups.walk(backup, null, new SimpleFileVisitor<>() {
             @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
                 Files.createDirectories(server.resolve(backup.relativize(d)));
                 return FileVisitResult.CONTINUE;
@@ -144,9 +148,9 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
                 return FileVisitResult.CONTINUE;
             }
         });
-        Chunks.runAll(copies, PendingUpdate.COPY_THREADS, p -> { });
+        Chunks.runAll(copies, Backups.COPY_THREADS, p -> { });
 
-        PendingUpdate.walk(server, backups, new SimpleFileVisitor<>() {
+        Backups.walk(server, backups, new SimpleFileVisitor<>() {
             @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
                 return !d.equals(server) && leave.test(d) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
             }
@@ -174,7 +178,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
         if (!jar.toString().endsWith(".jar") || !jar.getParent().endsWith("plugins")) return false;
         try (ZipFile z = new ZipFile(jar.toFile())) {
             ZipEntry e = z.getEntry("paper-plugin.yml");
-            return e != null && new String(z.getInputStream(e).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).lines().anyMatch("name: ChunkRefresh"::equals);
+            return e != null && new String(z.getInputStream(e).readAllBytes(), StandardCharsets.UTF_8).lines().anyMatch("name: ChunkRefresh"::equals);
         } catch (IOException | RuntimeException e) {
             return false;
         }

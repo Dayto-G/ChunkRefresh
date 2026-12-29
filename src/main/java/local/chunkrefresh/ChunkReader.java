@@ -329,7 +329,7 @@ final class ChunkReader implements AutoCloseable {
             if (sectionY[s] != wanted || paletteAt[s] == 0) continue;
             if (palettes[s] == null) palettes[s] = palette(paletteAt[s]);
             if (dataAt[s] == 0) return palettes[s].length == 0 ? null : palettes[s][0];
-            int bits = Math.max(4, 32 - Integer.numberOfLeadingZeros(palettes[s].length - 1)), perLong = 64 / bits;
+            int bits = ChunkBlocks.bitsPerBlock(palettes[s].length), perLong = 64 / bits;
             int i = (y & 15) << 8 | z << 4 | x;
             if (i / perLong >= intAt(dataAt[s])) return null;
             int id = (int) (longAt(dataAt[s] + 4 + i / perLong * 8) >>> i % perLong * bits) & (1 << bits) - 1;
@@ -338,7 +338,7 @@ final class ChunkReader implements AutoCloseable {
         return null;
     }
 
-    /** Names of the blocks in a palette. See {@link PlacedBlocks} for the forms an entry can have. */
+    /** Names of the blocks in a palette. See {@link ChunkBlocks} for the forms an entry can have. */
     private Word[] palette(int from) {
         int back = at;
         try {

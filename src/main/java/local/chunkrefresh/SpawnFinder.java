@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -62,7 +63,8 @@ record SpawnFinder(String worldName, String worldId) {
         List<Spot> unique = new ArrayList<>();
         for (Spot s : found) if (unique.stream().noneMatch(u -> u.x == s.x && u.z == s.z)) unique.add(s);
         if (unique.size() > MOST)
-            throw new IOException("found " + unique.size() + " possible spawns in plugin files. Give the center yourself: /chunkrefresh preview <radius> <x> <z>");
+            throw new IOException("found " + unique.size()
+                + " possible spawns in plugin files. Give the center yourself: /chunkrefresh preview <radius> <x> <z>");
         return unique;
     }
 
@@ -76,7 +78,8 @@ record SpawnFinder(String worldName, String worldId) {
         for (String key : at.getKeys(false)) {
             boolean s = spawn || isSpawn(key);
             // Plugins that keep one spawn per world often use the world as the key.
-            String w = key.equals(worldName) || key.equals(worldId) || org.bukkit.Bukkit.getServer() != null && org.bukkit.Bukkit.getWorld(key) != null ? key : world;
+            boolean otherWorld = Bukkit.getServer() != null && Bukkit.getWorld(key) != null;
+            String w = key.equals(worldName) || key.equals(worldId) || otherWorld ? key : world;
             if (at.get(key) instanceof Location l) {
                 if (s && here(l.getWorld() == null ? w : l.getWorld().getName())) out.add(new Spot(l.getBlockX(), l.getBlockZ(), source));
             } else if (at.isConfigurationSection(key)) {
@@ -87,5 +90,7 @@ record SpawnFinder(String worldName, String worldId) {
 
     private static boolean isNumber(ConfigurationSection at, String key) { return at.isInt(key) || at.isDouble(key) || at.isLong(key); }
 
-    private boolean here(String world) { return world == null || world.equals(worldName) || world.equals(worldId) || world.equals("minecraft:overworld"); }
+    private boolean here(String world) {
+        return world == null || world.equals(worldName) || world.equals(worldId) || world.equals("minecraft:overworld");
+    }
 }

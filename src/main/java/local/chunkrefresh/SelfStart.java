@@ -52,13 +52,16 @@ final class SelfStart {
         MethodHandle execv = linker.downcallHandle(linker.defaultLookup().findOrThrow("execv"),
             FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
         MethodHandle fcntl = linker.downcallHandle(linker.defaultLookup().findOrThrow("fcntl"),
-            FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT), Linker.Option.firstVariadicArg(2));
+            FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT),
+                Linker.Option.firstVariadicArg(2));
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment args = arena.allocate(ValueLayout.ADDRESS, command.size() + 1);   // ends with a null
-            for (int i = 0; i < command.size(); i++) args.setAtIndex(ValueLayout.ADDRESS, i, arena.allocateFrom(command.get(i), StandardCharsets.ISO_8859_1));
+            for (int i = 0; i < command.size(); i++)
+                args.setAtIndex(ValueLayout.ADDRESS, i, arena.allocateFrom(command.get(i), StandardCharsets.ISO_8859_1));
             MemorySegment path = arena.allocateFrom(program);
             // The new server must not inherit open files and connections, only the console.
-            for (String fd : OPEN.toFile().list()) if (Integer.parseInt(fd) > 2) { int ignored = (int) fcntl.invokeExact(Integer.parseInt(fd), 2, 1); }
+            for (String fd : OPEN.toFile().list())
+                if (Integer.parseInt(fd) > 2) { int ignored = (int) fcntl.invokeExact(Integer.parseInt(fd), 2, 1); }
             int ignored = (int) execv.invokeExact(path, args);
         } catch (Throwable e) {
             throw new IOException("the server could not start itself again", e);

@@ -46,6 +46,12 @@ final class Chunks {
 
     static long key(int x, int z) { return ((long) x << 32) | (z & 0xffffffffL); }
 
+    /** The x of a chunk, from its key. */
+    static int x(long key) { return (int) (key >> 32); }
+
+    /** The z of a chunk, from its key. */
+    static int z(long key) { return (int) key; }
+
     /** Distance from the center to the nearest block of a chunk. */
     static boolean inside(int cx, int cz, double[] c, double radius) {
         double dx = Math.max(0, Math.max(cx * 16.0 - c[0], c[0] - (cx * 16.0 + 16)));
@@ -72,6 +78,20 @@ final class Chunks {
         for (Path f : files) {
             Matcher m = MCA.matcher(f.getFileName().toString());
             if (m.matches() && Files.size(f) >= 8192) v.visit(f, Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
+        }
+    }
+
+    interface LocationVisitor { void visit(int location, int cx, int cz) throws IOException; }
+
+    /** Visits the chunks that a region file has. The location says in which part of the file they are. */
+    static void eachChunk(RandomAccessFile f, int rx, int rz, LocationVisitor v) throws IOException {
+        byte[] head = new byte[4096];
+        f.seek(0);
+        f.readFully(head);
+        ByteBuffer index = ByteBuffer.wrap(head);
+        for (int i = 0; i < 1024; i++) {
+            int location = index.getInt(i * 4);
+            if (location != 0) v.visit(location, rx * 32 + (i & 31), rz * 32 + (i >> 5));
         }
     }
 
@@ -103,7 +123,7 @@ final class Chunks {
             look.inStructures().forEach((structure, n) -> structureTorches.merge(structure, n, Integer::sum));
         }
 
-        Selection.Found withBuffers(PlacedBlocks placed) {
+        Selection.Found withBuffers(Structures structures) {
             // A torch by itself is not a build, but torches along a road are close to each other.
             Set<Long> signs = new HashSet<>(few);
             signs.addAll(found.get(Kind.BUILT));
@@ -112,10 +132,13 @@ final class Chunks {
             Set<Long> lit = found.get(Kind.LIT);
             lit.addAll(stairs);
             lit.addAll(LitCaves.find(caveTorches));
-            structureTorches.forEach((structure, n) -> lit.addAll(placed.explored(structure, n)));
+            structureTorches.forEach((structure, n) -> lit.addAll(structures.explored(structure, n)));
             Map<Long, Kind> all = new HashMap<>();
             found.forEach((kind, chunks) -> chunks.forEach(k -> all.putIfAbsent(k, kind)));
-            found.forEach((kind, chunks) -> addWithBuffer(all, chunks, kind, kind == Kind.BUILT || kind == Kind.LIT ? rules.placedBuffer() : rules.buffer()));
+            found.forEach((kind, chunks) -> {
+                boolean placed = kind == Kind.BUILT || kind == Kind.LIT;
+                addWithBuffer(all, chunks, kind, placed ? rules.placedBuffer() : rules.buffer());
+            });
             Set<Long> owned = new HashSet<>(playedAndBuilt);
             found.forEach((kind, chunks) -> { if (kind != Kind.PLAYED) owned.addAll(chunks); });
             return new Selection.Found(all, owned, found.get(Kind.PLAYER));
@@ -129,15 +152,18 @@ final class Chunks {
     static List<Selection.Found> findProtected(Dimension dim, Path world, double[][] centers, double radius, List<Rules> rules, int threads,
                                                Terrain terrain, DoubleConsumer progress, Consumer<String> log) throws IOException {
         List<Seeds> all = rules.stream().map(Seeds::new).toList();
-        PlacedBlocks placed = new PlacedBlocks(dim.region);
+        Structures structures = new Structures(dim.region);
+        PlacedBlocks placed = new PlacedBlocks(structures);
         List<Callable<Void>> jobs = new ArrayList<>();
         if (terrain != null || rules.stream().anyMatch(r -> r.minutes() > 0 || r.builds() != Rules.Builds.NONE))
             eachRegion(dim.region, (file, rx, rz) -> jobs.add(() -> { scan(file, rx, rz, centers, radius, all, placed, terrain); return null; }));
         if (rules.stream().anyMatch(r -> r.entities() != Rules.Entities.NONE))
             eachRegion(dim.entities, (file, rx, rz) -> jobs.add(() -> {
-                KeptEntities.scan(file, rx, rz, centers, radius, placed, (cx, cz, decorationsOnly) -> {
-                    for (Seeds s : all)
-                        if (s.rules.entities() == Rules.Entities.ALL || s.rules.entities() == Rules.Entities.PETS && !decorationsOnly) s.add(Kind.ENTITY, cx, cz);
+                KeptEntities.scan(file, rx, rz, centers, radius, structures, (cx, cz, decorationsOnly) -> {
+                    for (Seeds s : all) {
+                        Rules.Entities entities = s.rules.entities();
+                        if (entities == Rules.Entities.ALL || entities == Rules.Entities.PETS && !decorationsOnly) s.add(Kind.ENTITY, cx, cz);
+                    }
                 });
                 return null;
             }));
@@ -146,11 +172,11 @@ final class Chunks {
         if (unreadable > 0) log.accept(unreadable + " far chunks could not be read and will be kept.");
         for (double[] p : playerPositions(world, log))
             for (Seeds s : all) s.add(Kind.PLAYER, Math.floorDiv((int) Math.floor(p[0]), 16), Math.floorDiv((int) Math.floor(p[1]), 16));
-        return all.stream().map(s -> s.withBuffers(placed)).toList();
+        return all.stream().map(s -> s.withBuffers(structures)).toList();
     }
 
     private static boolean hasNeighbor(Set<Long> chunks, long k, int distance) {
-        int x = (int) (k >> 32), z = (int) k;
+        int x = x(k), z = z(k);
         for (int dx = -distance; dx <= distance; dx++)
             for (int dz = -distance; dz <= distance; dz++)
                 if ((dx != 0 || dz != 0) && chunks.contains(key(x + dx, z + dz))) return true;
@@ -159,26 +185,22 @@ final class Chunks {
 
     private static void addWithBuffer(Map<Long, Kind> all, Set<Long> chunks, Kind kind, int buffer) {
         for (long k : chunks) {
-            int x = (int) (k >> 32), z = (int) k;
+            int x = x(k), z = z(k);
             for (int dx = -buffer; dx <= buffer; dx++)
                 for (int dz = -buffer; dz <= buffer; dz++) all.putIfAbsent(key(x + dx, z + dz), kind);
         }
     }
 
     /** Finds the far chunks of one region file that players spent time or built in, or that cannot be read. */
-    private static void scan(Path file, int rx, int rz, double[][] centers, double radius, List<Seeds> all, PlacedBlocks placed, Terrain terrain) throws IOException {
+    private static void scan(Path file, int rx, int rz, double[][] centers, double radius, List<Seeds> all, PlacedBlocks placed,
+                             Terrain terrain) throws IOException {
         try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r"); ChunkReader reader = new ChunkReader(terrain)) {
-            byte[] head = new byte[4096];
-            f.readFully(head);
-            ByteBuffer index = ByteBuffer.wrap(head);
             boolean lookForTorches = all.stream().anyMatch(s -> s.rules.looksForBlocks());
             List<long[]> todo = new ArrayList<>();   // {location, chunk x, chunk z, 1 if within the radius}
-            for (int i = 0; i < 1024; i++) {
-                int location = index.getInt(i * 4), cx = rx * 32 + (i & 31), cz = rz * 32 + (i >> 5);
-                if (location == 0) continue;
+            eachChunk(f, rx, rz, (location, cx, cz) -> {
                 boolean near = inside(cx, cz, centers, radius);
                 if (!near || terrain != null || lookForTorches) todo.add(new long[] {location & 0xffffffffL, cx, cz, near ? 1 : 0});
-            }
+            });
             todo.sort(Comparator.comparingLong(c -> c[0]));
             reader.open(f);
             for (long[] c : todo) {
@@ -189,7 +211,8 @@ final class Chunks {
                     boolean visited = t != null && t.longValue() > 0;
                     if (c[3] == 1) {
                         if (!visited || !lookForTorches || !reader.sawTorch()) continue;
-                        PlacedBlocks.Look look = placed.look(reader.tags((int) c[0], file.getParent(), cx, cz, PlacedBlocks.TAGS), cx, cz, true, Rules.Builds.CLEAR);
+                        Map<String, Object> chunk = reader.tags((int) c[0], file.getParent(), cx, cz, PlacedBlocks.TAGS);
+                        PlacedBlocks.Look look = placed.look(chunk, cx, cz, true, Rules.Builds.CLEAR);
                         for (Seeds s : all) if (s.rules.looksForBlocks()) s.addTorches(look, cx, cz);
                         continue;
                     }
@@ -233,12 +256,9 @@ final class Chunks {
             jobs.add(() -> {
                 List<int[]> there = new ArrayList<>();
                 try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r"); ChunkReader reader = new ChunkReader(terrain)) {
-                    byte[] head = new byte[4096];
-                    f.readFully(head);
                     reader.open(f);
-                    for (int i = 0; i < 1024; i++) {
-                        int location = ByteBuffer.wrap(head).getInt(i * 4), cx = rx * 32 + (i & 31), cz = rz * 32 + (i >> 5);
-                        if (location == 0 || cx < area[0] || cx > area[2] || cz < area[1] || cz > area[3]) continue;
+                    eachChunk(f, rx, rz, (location, cx, cz) -> {
+                        if (cx < area[0] || cx > area[2] || cz < area[1] || cz > area[3]) return;
                         there.add(new int[] {cx, cz});
                         try {
                             reader.read(location, file.getParent(), cx, cz);
@@ -246,7 +266,7 @@ final class Chunks {
                         } catch (IOException | RuntimeException e) {
                             // stays a plain square
                         }
-                    }
+                    });
                 }
                 return there;
             });

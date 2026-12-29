@@ -74,7 +74,7 @@ final class ChunksTest {
         Path data = server.resolve("plugins/ChunkRefresh");
         Files.createDirectories(data);
         Files.writeString(data.resolve("new.jar"), "new");
-        plan(PendingUpdate.sha256(data.resolve("new.jar"))).save(Plan.file(data));
+        plan(SafeFiles.sha256(data.resolve("new.jar"))).save(Plan.file(data));
 
         assertEquals(PendingUpdate.Result.DONE_NEW_JAR, PendingUpdate.run(server, data, m -> { }));
 
@@ -92,8 +92,8 @@ final class ChunksTest {
 
     /** A base stays for its play time already, but the renew brush must know that it is a base. */
     @Test void theRenewBrushKnowsBasesWherePlayersSpentLong() throws IOException {
-        for (String level : Rules.LEVELS) {
-            if (Rules.of(level).minutes() == 0) continue;
+        for (Level level : Level.STANDARD) {
+            if (level.rules.minutes() == 0) continue;
             for (String block : new String[] {"minecraft:oak_planks", "minecraft:nether_portal", "minecraft:stone"}) {
                 ByteArrayOutputStream b = new ByteArrayOutputStream();
                 DataOutputStream o = new DataOutputStream(b);
@@ -110,23 +110,23 @@ final class ChunksTest {
                     f.writeByte(3);
                     f.write(b.toByteArray());
                 }
-                Selection.Found found = Chunks.findProtected(Chunks.findOverworld(world), world, ORIGIN, 48, java.util.List.of(Rules.of(level)), 1, null, p -> { }, m -> { }).getFirst();
+                Selection.Found found = Chunks.findProtected(Chunks.findOverworld(world), world, ORIGIN, 48, java.util.List.of(level.rules), 1, null, p -> { }, m -> { }).getFirst();
                 Selection painted = new Selection(ORIGIN, 48, found, java.util.Map.of(Chunks.key(20, 0), Painting.Mark.RENEW));
-                assertEquals(PreviewMap.Kind.PLAYED, painted.byLevel(20, 0), level);
+                assertEquals(PreviewMap.Kind.PLAYED, painted.byLevel(20, 0), level.toString());
                 assertEquals(block.endsWith("stone") ? PreviewMap.Kind.ERASED : PreviewMap.Kind.PLAYED, painted.kind(20, 0), level + " " + block);
             }
         }
     }
 
     @Test void interruptedBackupsDoNotPileUpButOtherServersKeepTheirs() throws IOException {
-        Path backups = server.resolve("update-backups"), note = PendingUpdate.unfinishedBackup(server.resolve("plugins/ChunkRefresh"));
+        Path backups = server.resolve("update-backups"), note = Backups.unfinishedNote(server.resolve("plugins/ChunkRefresh"));
         for (String name : new String[] {"20260101-000000-incomplete", "20260101-000001-incomplete", "20260102-000000"}) {
             Files.createDirectories(backups.resolve(name + "/world"));
             Files.writeString(backups.resolve(name + "/world/a"), "x");
         }
         Files.createDirectories(note.getParent());
         Files.writeString(note, "20260101-000000-incomplete");
-        Path first = PendingUpdate.backUp(server, backups, "", note, Set.of(), m -> { });
+        Path first = Backups.make(server, backups, "", note, Set.of(), m -> { });
         assertFalse(Files.exists(backups.resolve("20260101-000000-incomplete")), "left by this server");
         assertTrue(Files.exists(backups.resolve("20260101-000001-incomplete/world/a")), "another server may still be busy with it");
         assertTrue(Files.exists(backups.resolve("20260102-000000/world/a")));
@@ -134,15 +134,15 @@ final class ChunksTest {
         assertFalse(Files.exists(first.resolve("plugins/ChunkRefresh/unfinished-backup.txt")));
         for (String bad : new String[] {"20260102-000000", "../plugins", "", "."}) {
             Files.writeString(note, bad);
-            assertNotEquals(first, PendingUpdate.backUp(server, backups, "", note, Set.of(), m -> { }), "a name of its own, also within one second");
+            assertNotEquals(first, Backups.make(server, backups, "", note, Set.of(), m -> { }), "a name of its own, also within one second");
             assertTrue(Files.exists(backups.resolve("20260102-000000/world/a")) && Files.exists(server.resolve("paper.jar")), bad);
         }
     }
 
     @Test void aFailedBackupLeavesNothingBehind() throws IOException {
-        Path backups = server.resolve("update-backups"), note = PendingUpdate.unfinishedBackup(server.resolve("plugins/ChunkRefresh"));
+        Path backups = server.resolve("update-backups"), note = Backups.unfinishedNote(server.resolve("plugins/ChunkRefresh"));
         // The file disappears between listing and copying.
-        assertThrows(IOException.class, () -> PendingUpdate.backUp(server, backups, "", note, new java.util.AbstractSet<Path>() {
+        assertThrows(IOException.class, () -> Backups.make(server, backups, "", note, new java.util.AbstractSet<Path>() {
             @Override public boolean contains(Object o) {
                 try { if (o.toString().endsWith("paper.jar")) Files.delete((Path) o); } catch (IOException e) { throw new AssertionError(e); }
                 return false;
@@ -187,8 +187,8 @@ final class ChunksTest {
     }
 
     @Test void comparesVersionsByNumber() {
-        assertTrue(ChunkRefresh.compareVersions("26.4.1", "26.4") > 0);
-        assertTrue(ChunkRefresh.compareVersions("26.10", "26.9") > 0);
-        assertEquals(0, ChunkRefresh.compareVersions("26.4", "26.4.0"));
+        assertTrue(PaperChoice.compareVersions("26.4.1", "26.4") > 0);
+        assertTrue(PaperChoice.compareVersions("26.10", "26.9") > 0);
+        assertEquals(0, PaperChoice.compareVersions("26.4", "26.4.0"));
     }
 }

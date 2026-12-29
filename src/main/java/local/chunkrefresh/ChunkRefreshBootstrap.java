@@ -11,7 +11,9 @@ public final class ChunkRefreshBootstrap implements PluginBootstrap {
     @Override
     public void bootstrap(BootstrapContext context) {
         Path server = Path.of("").toAbsolutePath();
-        switch (Undo.run(server, context.getDataDirectory(), context.getPluginSource(), ServerBuildInfo.buildInfo().minecraftVersionId(), m -> context.getLogger().warn(m))) {
+        switch (Undo.run(server, context.getDataDirectory(), context.getPluginSource(),
+            ServerBuildInfo.buildInfo().minecraftVersionId(),
+            m -> context.getLogger().warn(m))) {
             case NOTHING_PENDING, SKIPPED_UNCHANGED, WAITING_FOR_OLD_PAPER -> { }
             case DONE -> { return; }
             case DONE_NEW_JAR -> startAgain(context, "Undo done.");

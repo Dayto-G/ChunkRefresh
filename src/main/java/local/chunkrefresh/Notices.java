@@ -78,7 +78,8 @@ final class Notices implements Listener {
     }
 
     static Component cancel(boolean toPlayer) {
-        return toPlayer ? PreviewReport.runButton("call it off", "/chunkrefresh cancel", "Nothing will happen then", NamedTextColor.AQUA) : Component.text("/chunkrefresh cancel");
+        return toPlayer ? PreviewReport.runButton("call it off", "/chunkrefresh cancel", "Nothing will happen then", NamedTextColor.AQUA)
+            : Component.text("/chunkrefresh cancel");
     }
 
     List<Component> waiting(boolean toPlayer) { return waiting(dataFolder, runningVersion, SelfStart.possible(dataFolder), toPlayer); }
