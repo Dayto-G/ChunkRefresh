@@ -40,10 +40,12 @@ final class PreviewReportTest {
         lines.forEach(l -> assertTrue(text(l).length() <= 70, text(l)));
     }
 
-    @Test void clickingNeverRunsACommand() {
+    @Test void clickingNeverChangesAnything() {
         List<ClickEvent> clicks = report(true).stream().flatMap(l -> clicks(l).stream()).toList();
         assertEquals(5, clicks.size());
-        clicks.forEach(c -> assertEquals(ClickEvent.Action.SUGGEST_COMMAND, c.action()));
+        ClickEvent map = ClickEvent.runCommand("/chunkrefresh map");   // only looks
+        assertTrue(clicks.contains(map));
+        clicks.stream().filter(c -> !c.equals(map)).forEach(c -> assertEquals(ClickEvent.Action.SUGGEST_COMMAND, c.action()));
     }
 
     @Test void consoleGetsTheDetailsAsText() {

@@ -67,7 +67,7 @@ final class ChunksTest {
     }
 
     private Plan plan(String sha) {
-        return new Plan(world, ORIGIN, 48, new Rules(5, 1, Rules.Builds.ALL, 1, Rules.Entities.ALL), server.resolve("update-backups"), "paper.jar", "new.jar", sha, "Paper", "");
+        return new Plan(world, ORIGIN, 48, new Rules(5, 1, Rules.Builds.ALL, 1, Rules.Entities.ALL), java.util.Map.of(), server.resolve("update-backups"), "paper.jar", "new.jar", sha, "Paper", "");
     }
 
     @Test void keepsRadiusPlayedAndUnreadableChunksInAllThreeFolders() throws IOException {

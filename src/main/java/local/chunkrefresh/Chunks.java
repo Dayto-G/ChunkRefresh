@@ -7,10 +7,8 @@ import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -63,7 +61,7 @@ final class Chunks {
 
     static final Pattern MCA = Pattern.compile("r\\.(-?\\d+)\\.(-?\\d+)\\.mca");
 
-    interface ChunkVisitor { void visit(int cx, int cz, boolean removed); }
+    interface ChunkVisitor { void visit(int cx, int cz, Kind kind); }
 
     interface RegionVisitor { void visit(Path file, int rx, int rz) throws IOException; }
 
@@ -93,7 +91,7 @@ final class Chunks {
 
         void add(Kind kind, int cx, int cz) { found.get(kind).add(key(cx, cz)); }
 
-        Map<Long, Kind> withBuffers() {
+        Selection.Found withBuffers() {
             // A torch by itself is not a build, but torches along a road are close to each other.
             Set<Long> signs = new HashSet<>(few);
             signs.addAll(found.get(Kind.BUILT));
@@ -101,7 +99,9 @@ final class Chunks {
             Map<Long, Kind> all = new HashMap<>();
             found.forEach((kind, chunks) -> chunks.forEach(k -> all.putIfAbsent(k, kind)));
             found.forEach((kind, chunks) -> addWithBuffer(all, chunks, kind, kind == Kind.BUILT ? rules.placedBuffer() : rules.buffer()));
-            return all;
+            Set<Long> owned = new HashSet<>();
+            found.forEach((kind, chunks) -> { if (kind != Kind.PLAYED) owned.addAll(chunks); });
+            return new Selection.Found(all, owned, found.get(Kind.PLAYER));
         }
     }
 
@@ -109,7 +109,7 @@ final class Chunks {
      * Far chunks to keep by the rules, and unreadable ones or those holding a player or respawn point, plus a buffer. Each with its reason.
      * Reads the world once and gives one answer per set of rules. Draws all chunks if there is a terrain.
      */
-    static List<Map<Long, Kind>> findProtected(Dimension dim, Path world, double[][] centers, double radius, List<Rules> rules, int threads,
+    static List<Selection.Found> findProtected(Dimension dim, Path world, double[][] centers, double radius, List<Rules> rules, int threads,
                                                Terrain terrain, DoubleConsumer progress, Consumer<String> log) throws IOException {
         List<Seeds> all = rules.stream().map(Seeds::new).toList();
         PlacedBlocks placed = new PlacedBlocks(dim.region);
@@ -280,34 +280,11 @@ final class Chunks {
 
     static boolean overworld(Object dim) { return dim == null || "minecraft:overworld".equals(dim) || Integer.valueOf(0).equals(dim); }
 
-    /** Protected areas outside the radius as {chunks, x, z}, largest first. */
-    static List<long[]> farAreas(Set<Long> kept, double[][] centers, double radius) {
-        Set<Long> left = new HashSet<>();
-        for (long k : kept) if (!inside((int) (k >> 32), (int) k, centers, radius)) left.add(k);
-        List<long[]> areas = new ArrayList<>();
-        while (!left.isEmpty()) {
-            Deque<Long> todo = new ArrayDeque<>();
-            long first = left.iterator().next();
-            left.remove(first);
-            todo.add(first);
-            long n = 0, sx = 0, sz = 0;
-            while (!todo.isEmpty()) {
-                long k = todo.poll();
-                int x = (int) (k >> 32), z = (int) k;
-                n++; sx += x; sz += z;
-                for (long nb : new long[] {key(x + 1, z), key(x - 1, z), key(x, z + 1), key(x, z - 1)}) if (left.remove(nb)) todo.add(nb);
-            }
-            areas.add(new long[] {n, sx * 16 / n + 8, sz * 16 / n + 8});
-        }
-        areas.sort((a, b) -> Long.compare(b[0], a[0]));
-        return areas;
-    }
-
     /**
      * Drops chunks from the region, entity and poi files. Only the 8 KB index of a file is edited (the game reuses
      * the freed space); a file left with no chunks is deleted. Returns {removed, kept} terrain chunks.
      */
-    static long[] trim(Dimension dim, double[][] centers, double radius, Map<Long, Kind> kept, boolean apply, ChunkVisitor visitor) throws IOException {
+    static long[] trim(Dimension dim, Selection selection, boolean apply, ChunkVisitor visitor) throws IOException {
         long[] counts = new long[2];
         for (Path dir : List.of(dim.region, dim.entities, dim.poi)) {
             boolean terrain = dir.equals(dim.region);
@@ -320,13 +297,10 @@ final class Chunks {
                     for (int i = 0; i < 1024; i++) {
                         if (b.getInt(i * 4) == 0) continue;
                         int cx = rx * 32 + (i & 31), cz = rz * 32 + (i >> 5);
-                        if (inside(cx, cz, centers, radius) || kept.containsKey(key(cx, cz))) {
-                            left++;
-                            if (terrain) visitor.visit(cx, cz, false);
-                            continue;
-                        }
+                        Kind kind = selection.kind(cx, cz);
+                        if (terrain) visitor.visit(cx, cz, kind);
+                        if (kind.stays()) { left++; continue; }
                         removed++;
-                        if (terrain) visitor.visit(cx, cz, true);
                         b.putInt(i * 4, 0);
                         b.putInt(4096 + i * 4, 0);
                         if (apply) Files.deleteIfExists(dir.resolve("c." + cx + "." + cz + ".mcc"));

@@ -45,6 +45,13 @@ final class PreviewReport {
         lines.add(Component.empty());
     }
 
+    void painted(Map<Long, Painting.Mark> marks) {
+        if (marks.isEmpty()) return;
+        long keep = marks.values().stream().filter(m -> m == Painting.Mark.KEEP).count();
+        lines.add(Component.text("Painted by hand: ", QUIET).append(Component.text(number(keep) + " keep, " + number(marks.size() - keep) + " renew", NamedTextColor.WHITE)));
+        lines.add(Component.empty());
+    }
+
     void level(Level l) {
         List<String> details = new ArrayList<>();
         details.add(Rules.describe(l.name));
@@ -69,7 +76,9 @@ final class PreviewReport {
     void maps(String folder) {
         lines.add(Component.empty());
         lines.add(Component.text("Maps: ", QUIET).append(Component.text(folder, NamedTextColor.WHITE)));
-        lines.add(Component.text("  Red is removed, the rest stays. Zoom in: ", QUIET).append(button("map", "/chunkrefresh map", "Draws the place where you stand in full detail")));
+        Component red = Component.text("  Red becomes new. ", QUIET);
+        lines.add(!hover ? red : red.append(Component.text("Look, paint and choose: ", QUIET)).append(Component.text("[open the map]", NamedTextColor.AQUA, TextDecoration.BOLD)
+            .clickEvent(ClickEvent.runCommand("/chunkrefresh map")).hoverEvent(HoverEvent.showText(Component.text("Opens a big map in front of you. It changes nothing", QUIET)))));
     }
 
     void paper(String label, String minecraft, List<String> plugins, String backup) {

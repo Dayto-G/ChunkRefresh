@@ -23,12 +23,15 @@ final class PreviewMap {
     enum Kind {
         REMOVED("REMOVED AND GENERATED AGAIN", 0xd9483b), NEAR("KEPT: IN THE RADIUS", 0x2e8b57), LISTED("KEPT: YOUR KEEP LIST", 0xf2f2f2),
         PLAYED("KEPT: PLAY TIME", 0x4a9dff), BUILT("KEPT: PLACED BLOCKS", 0xffd23f), PORTAL("KEPT: PORTAL", 0xa64dff),
-        ENTITY("KEPT: PETS AND DECORATIONS", 0x35e0d0), PLAYER("KEPT: PLAYER OR RESPAWN POINT", 0xff8ad8), UNREADABLE("KEPT: COULD NOT BE READ", 0x8c8c8c);
+        ENTITY("KEPT: PETS AND DECORATIONS", 0x35e0d0), PLAYER("KEPT: PLAYER OR RESPAWN POINT", 0xff8ad8), UNREADABLE("KEPT: COULD NOT BE READ", 0x8c8c8c),
+        PAINTED("KEPT: PAINTED BY HAND", 0xffffff), ERASED("REMOVED: PAINTED BY HAND", 0xff7a1a);
 
         final String label;
         final int color;
 
         Kind(String label, int color) { this.label = label; this.color = color; }
+
+        boolean stays() { return this != REMOVED && this != ERASED; }
     }
 
     private static final Kind[] KINDS = Kind.values();
@@ -37,13 +40,14 @@ final class PreviewMap {
     /** Added to a kind for chunks without any land to show. They get stripes, so that they do not look like a color over the land. */
     private static final int EMPTY = 16;
     private static final int BACKGROUND = KINDS.length, GRID = BACKGROUND + 1, TEXT = BACKGROUND + 2;
+    static final int NOTHING = 0x1b1e23;
     private static final int MOST_PIXELS = 4000;
     private static final int LEFT = 110, TOP = 34, LINE = 22;
-    private static final String GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-:";
+    private static final String GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-:+";
     /** Five columns per character, the lowest bit at the top. */
     private static final String FONT = "7E1111117E7F494949363E414141227F4141221C7F494949417F090909013E4149497A7F0808087F00417F41002040413F017F081422417F40404040"
         + "7F020C027F7F0408107F3E4141413E7F090909063E4151215E7F09192946464949493101017F01013F4040403F1F2040201F3F4038403F63140814630708700807"
-        + "61514945433E5149453E00427F400042615149462141454B311814127F1027454545393C4A494930017109050336494949360649" + "49291E" + "0808080808" + "0036360000";
+        + "61514945433E5149453E00427F400042615149462141454B311814127F1027454545393C4A494930017109050336494949360649" + "49291E" + "0808080808" + "0036360000" + "08083E0808";
 
     private final Map<Long, Kind> chunks = new HashMap<>();
     private final Terrain terrain;
@@ -151,13 +155,18 @@ final class PreviewMap {
             for (int i = Math.max(0, x); i < Math.min(width, x + w); i++) pixels[j * width + i] = (byte) color;
     }
 
-    private void text(String s, int x, int y) {
+    private void text(String s, int x, int y) { letters(s, (column, row) -> fill(x + column * 2 * zoom, y + row * 2 * zoom, 2 * zoom, 2 * zoom, TEXT)); }
+
+    interface Dot { void at(int column, int row); }
+
+    /** Gives the dots that make up a text. Letters are 5 wide and 7 high, with 1 between them. */
+    static void letters(String s, Dot dot) {
         for (int c = 0; c < s.length(); c++) {
             int glyph = GLYPHS.indexOf(s.toUpperCase(Locale.ROOT).charAt(c));
             if (glyph < 0) continue;
             for (int column = 0; column < 5; column++) {
                 int bits = Integer.parseInt(FONT, glyph * 10 + column * 2, glyph * 10 + column * 2 + 2, 16);
-                for (int row = 0; row < 7; row++) if ((bits >> row & 1) != 0) fill(x + (c * 12 + column * 2) * zoom, y + row * 2 * zoom, 2 * zoom, 2 * zoom, TEXT);
+                for (int row = 0; row < 7; row++) if ((bits >> row & 1) != 0) dot.at(c * 6 + column, row);
             }
         }
     }
@@ -193,21 +202,26 @@ final class PreviewMap {
     }
 
     private int color(int pixel, byte below, boolean stripe) {
-        if (pixel == BACKGROUND) return 0x1b1e23;
+        if (pixel == BACKGROUND) return NOTHING;
         if (pixel == GRID) return 0x4b515b;
         if (pixel == TEXT) return 0xe8eaed;
         if (pixel >= EDGE) return KINDS[pixel - EDGE].color;
-        if (pixel >= EMPTY) return mix(0x1b1e23, KINDS[pixel - EMPTY].color, stripe ? 45 : 15);
-        Kind kind = KINDS[pixel];
-        if ((below & 0xff) < 4) return kind.color;
-        int land = terrain.rgb(below);
+        if (pixel >= EMPTY) return empty(KINDS[pixel - EMPTY], stripe);
+        return (below & 0xff) < 4 ? KINDS[pixel].color : tint(KINDS[pixel], terrain.rgb(below));
+    }
+
+    /** The color of a chunk without any land to show. */
+    static int empty(Kind kind, boolean stripe) { return mix(NOTHING, kind.color, stripe ? 45 : 15); }
+
+    /** The color of land in a chunk of this kind. */
+    static int tint(Kind kind, int land) {
         if (kind == Kind.NEAR) return land;
-        if (kind != Kind.REMOVED) return mix(land, kind.color, 12);
+        if (kind.stays()) return mix(land, kind.color, 12);
         int gray = ((land >> 16 & 255) * 3 + (land >> 8 & 255) * 6 + (land & 255)) / 10;   // or red over blue water would look purple
         return mix(mix(land, gray * 0x10101, 75), kind.color, 45);
     }
 
-    private static int mix(int a, int b, int percent) {
+    static int mix(int a, int b, int percent) {
         int out = 0;
         for (int shift = 0; shift <= 16; shift += 8) out |= ((a >> shift & 255) * (100 - percent) + (b >> shift & 255) * percent) / 100 << shift;
         return out;

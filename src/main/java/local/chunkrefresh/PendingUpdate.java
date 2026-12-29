@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
@@ -62,9 +61,9 @@ final class PendingUpdate {
         try {
             Chunks.Dimension dim = Chunks.findOverworld(plan.world());
             log.accept("Finding chunks to remove...");
-            Map<Long, PreviewMap.Kind> kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), List.of(plan.rules()),
+            Selection.Found kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), List.of(plan.rules()),
                 Math.clamp(Runtime.getRuntime().availableProcessors(), 1, 8), null, ScanProgress.lines(log, 5000), log).getFirst();   // nobody is playing yet
-            long[] n = Chunks.trim(dim, plan.centers(), plan.radius(), kept, true, (x, z, removed) -> { });
+            long[] n = Chunks.trim(dim, new Selection(plan.centers(), plan.radius(), kept, plan.painted()), true, (x, z, kind) -> { });
             log.accept("Removed " + n[0] + " chunks, kept " + n[1] + ".");
             if (!plan.jar().isEmpty()) {
                 Path jar = server.resolve(plan.jar());
@@ -74,6 +73,7 @@ final class PendingUpdate {
                 log.accept("Installed " + plan.label() + " as " + plan.jar() + ".");
             }
             Files.move(file, Undo.finishedUpdate(dataFolder), StandardCopyOption.REPLACE_EXISTING);
+            Files.deleteIfExists(Painting.file(dataFolder));   // it was about the land of before
             if (!plan.newJar().isEmpty()) Files.deleteIfExists(dataFolder.resolve(plan.newJar()));
             log.accept("Backup of the server before the update: " + plan.finishedBackup());
             return plan.jar().isEmpty() ? Result.DONE_TRIM_ONLY : Result.DONE_NEW_JAR;

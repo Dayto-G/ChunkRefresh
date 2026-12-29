@@ -6,14 +6,14 @@ New Minecraft versions add new land, but only in places where nobody has been ye
 
 - **Your spawn area stays.** You choose how far around it.
 - **What people made farther away can stay too**: roads, houses, pets, portals. You choose how much.
-- **You see it on a map first.** Red gets new land, the rest stays. Nothing changes until you say so.
+- **You see it on a map first, in the game.** Red gets new land, the rest stays. Zoom in, and paint what you want to keep or renew. Nothing changes until you say so.
 - **A backup is made first**, so you can undo the update. You then lose what players did since.
 
 **How to use it:**
 
 1. [Download it](https://github.com/Dayto-G/ChunkRefresh/releases/latest), put it in your `plugins` folder and restart the server.
-2. Type `/chunkrefresh preview` and look at the maps it makes.
-3. Click the level you like in the chat and press Enter. Not sure? Take **Balanced**.
+2. Type `/chunkrefresh preview`, and when it is done `/chunkrefresh map`. A big map appears in front of you.
+3. Look around, pick a level and press **CHOOSE**. Not sure? Take **Balanced**.
 4. Restart the server. When it stops by itself, start it once more. Done!
 
 ![Red gets new land, the rest stays](docs/levels.png)
@@ -30,8 +30,12 @@ Every command, by what you want to do. Server operators can use them in the game
 | See what would get new land | `/chunkrefresh preview` |
 | Keep a bigger area around spawn, here 2500 blocks | `/chunkrefresh preview 2500` |
 | Keep 2500 blocks around where I stand instead | `/chunkrefresh preview 2500 here` |
-| Zoom in on the map where I stand | `/chunkrefresh map` |
+| Open the map in the game | `/chunkrefresh map` |
+| Open it at another place | `/chunkrefresh map 1500 -300` |
+| Close it | `/chunkrefresh map close` |
+| Save a detailed picture of where I stand | `/chunkrefresh map picture` |
 | **Protect a place** | |
+| Paint it on the map | `/chunkrefresh map`, then **KEEP** |
 | Always keep 200 blocks around where I stand | `/chunkrefresh keep 200` |
 | See the places I protected | `/chunkrefresh keep list` |
 | Stop protecting number 2 on that list | `/chunkrefresh unkeep 2` |
@@ -43,14 +47,32 @@ Every command, by what you want to do. Server operators can use them in the game
 | Stop it, before the restart | `/chunkrefresh cancel` |
 | Go back, after the update. **What players did since is lost!** | `/chunkrefresh undo` |
 
-After protecting a place, run the preview again. `undo` first explains what will happen and asks you to confirm.
+After `keep` or `unkeep`, run the preview again. After painting you do not have to.
+
+**On the map**, your crosshair is the mouse:
+
+| I want to... | Do this |
+| --- | --- |
+| Press a button | Right click it |
+| Zoom | Turn the mouse wheel, or press **-** and **+** |
+| Move the map | Click where you want to look |
+| Go back to where I stand | **ME** |
+| See another level | **CAREFUL**, **BALANCED** or **FRESH** |
+| Keep a place | **KEEP**, then hold right click over it |
+| Get new land in a place | **RENEW**, then hold right click over it |
+| Wipe my paint off a place | **RESET**, then hold right click over it |
+| Change the brush size | Hold Shift and turn the mouse wheel, or press **-** and **+** next to the size |
+| Take back a brush stroke, or do it again | **UNDO** and **REDO** |
+| Say: this is what I want | **CHOOSE** |
+
+**Two different undos:** the **UNDO** button on the map only takes back a brush stroke. The command `/chunkrefresh undo` puts your whole server back to before the update. It first explains what will happen and asks you to confirm.
 
 ## Step by step
 
 1. [Download the latest JAR](https://github.com/Dayto-G/ChunkRefresh/releases/latest), put it in `plugins/` and restart.
-2. Run `/chunkrefresh preview`. It changes nothing. It scans the world once and draws [a map](#the-maps) for each of the three levels: careful, balanced and fresh.
-3. Compare the maps. Red is removed, everything else stays. If something you want is red, stand there, run `/chunkrefresh keep 200` and preview again.
-4. Choose a level: click it in the chat and press Enter, or type it, such as `/chunkrefresh confirm balanced`. It downloads Paper and saves the plan.
+2. Run `/chunkrefresh preview`. It changes nothing. It scans the world once and draws [a map](#the-map-in-the-game) for each of the three levels: careful, balanced and fresh.
+3. Run `/chunkrefresh map` and compare the levels. Red is removed, everything else stays. If something you want is red, [paint it](#painting) with **KEEP**.
+4. Press **CHOOSE** and then yes. You can also click a level in the chat, or type it, such as `/chunkrefresh confirm balanced`. It downloads Paper and saves the plan.
 5. Restart the server. Before the world opens, the plugin backs up the whole server folder, removes the chunks, replaces the Paper JAR and stops.
 6. Start the server again. It now runs the new version. A service or panel that restarts the server after a failure does this by itself.
 
@@ -144,7 +166,30 @@ If the three levels do not fit, change these settings in `plugins/ChunkRefresh/c
 
 The list is saved in `plugins/ChunkRefresh/keep.yml`. Run the preview again after changing it.
 
-## The maps
+## The map in the game
+
+![The map as a player sees it](docs/map-in-game.png)
+
+*A test world. The white box is painted to stay, the orange box is painted to be renewed.*
+
+After a preview, `/chunkrefresh map` puts this map in the air in front of you. Only you can see it, it uses no items, and it disappears when you close it, walk away or leave. Look at a place to read above your hotbar what happens there and why. The buttons are explained in the [command center](#command-center).
+
+The colors are the same as in [the picture files](#the-picture-files). Right below the buttons you see how many chunks get new land and how many stay.
+
+### Painting
+
+Paint decides for the chunks under your brush, whatever the level says. A chunk is 16 by 16 blocks.
+
+- **KEEP** (white outline): this land stays.
+- **RENEW** (orange outline): this land becomes new. It **skips** builds, portals, pets, your keep list and the area around spawn, so you cannot wipe a house by accident.
+- **Hold Shift with RENEW** to renew those too. Before you choose, a warning tells you how many of those chunks you painted over, and you have to agree. Chunks where players logged out or respawn always stay.
+- **RESET**: the level decides again. **CLEAR ALL** does that everywhere.
+
+Painting changes nothing in the world. It only counts after **CHOOSE** and a restart. What you paint after choosing does not change that choice. To change it, run the preview again and choose again, or use `/chunkrefresh cancel`.
+
+Your paint is saved, also when the server restarts, until the update is done. Undo and redo remember up to 200 brush strokes, until the server restarts.
+
+## The picture files
 
 Each preview saves `preview-careful.png`, `preview-balanced.png` and `preview-fresh.png` in `plugins/ChunkRefresh/`. They show your own saved world from above, with your roads and buildings, not what the seed would generate. North is up, and the numbers are block coordinates.
 
@@ -156,7 +201,7 @@ Each preview saves `preview-careful.png`, `preview-balanced.png` and `preview-fr
 
 *A test world.*
 
-A small world is drawn with one pixel per block. In larger worlds a pixel covers more blocks, and blocks that people build with are shown first, so roads stay visible. To see one place in full detail, use `/chunkrefresh map 1500 -300`, or `/chunkrefresh map` for where you stand. That draws the area around it, about 1300 by 1300 blocks, for each level of the last preview.
+A small world is drawn with one pixel per block. In larger worlds a pixel covers more blocks, and blocks that people build with are shown first, so roads stay visible. To save one place in full detail, use `/chunkrefresh map picture 1500 -300`, or `/chunkrefresh map picture` for where you stand. That draws the area around it, about 1300 by 1300 blocks, for each level of the last preview.
 
 ## The scan
 
@@ -189,6 +234,7 @@ Minecraft 26.4 blends new chunks into older ones by itself: it smooths the heigh
 
 - By default only Paper builds marked STABLE are installed. Until the new version has one, the preview works, but `confirm` asks you to agree first. To use the unfinished version anyway, add `unstable`: `/chunkrefresh confirm balanced unstable`. That counts for this one update. Set `allow-unstable: true` in `config.yml` to never be asked.
 - A preview is forgotten when the server restarts or the keep list changes. Run it again before you confirm.
+- If you type `confirm` yourself after painting over builds with Shift, it asks you to add `painted`.
 - Other plugins are not updated. Check that they support the new version first.
 - The backup needs as much free disk space as the server folder. Delete old backups yourself.
 - If Docker or a panel chooses the Paper version, change it there and set `update-paper: false`. Then the plugin only removes chunks, during the next start.

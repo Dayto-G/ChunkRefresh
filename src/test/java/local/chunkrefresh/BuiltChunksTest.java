@@ -134,7 +134,7 @@ final class BuiltChunksTest {
     @Test void plansKeepOwnRadiiAndOldPlansStillLoad() throws IOException {
         Path file = folder.resolve("pending.properties");
         Rules rules = new Rules(120, 1, Rules.Builds.CLEAR, 1, Rules.Entities.PETS);
-        new Plan(folder, new double[][] {{1, 2}, {3, 4, 50}}, 1000, rules, folder, "a.jar", "b.jar", "s", "l", "").save(file);
+        new Plan(folder, new double[][] {{1, 2}, {3, 4, 50}}, 1000, rules, Map.of(), folder, "a.jar", "b.jar", "s", "l", "").save(file);
         Plan p = Plan.load(file);
         assertArrayEquals(new double[] {3, 4, 50}, p.centers()[1]);
         assertEquals(rules, p.rules());

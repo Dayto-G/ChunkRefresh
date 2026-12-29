@@ -7,17 +7,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Properties;
 import java.util.stream.Collectors;
 
 /** A confirmed update around one or more centers ({x, z}, or {x, z, own radius}), saved so the next server start can carry it out. An empty jar means "trim only". */
-record Plan(Path world, double[][] centers, double radius, Rules rules,
+record Plan(Path world, double[][] centers, double radius, Rules rules, Map<Long, Painting.Mark> painted,
             Path backups, String jar, String newJar, String sha256, String label, String finishedBackup) {
 
     static Path file(Path dataFolder) { return dataFolder.resolve("pending.properties"); }
 
     Plan withBackup(Path done) {
-        return new Plan(world, centers, radius, rules, backups, jar, newJar, sha256, label, done.toString());
+        return new Plan(world, centers, radius, rules, painted, backups, jar, newJar, sha256, label, done.toString());
     }
 
     void save(Path file) throws IOException {
@@ -30,6 +31,7 @@ record Plan(Path world, double[][] centers, double radius, Rules rules,
         p.setProperty("placed-buffer", Integer.toString(rules.placedBuffer()));
         p.setProperty("keep-entities", rules.entities().name());
         p.setProperty("buffer", Integer.toString(rules.buffer()));
+        p.setProperty("painted", Painting.text(painted));
         p.setProperty("backups", backups.toString());
         p.setProperty("jar", jar);
         p.setProperty("new-jar", newJar);
@@ -51,6 +53,7 @@ record Plan(Path world, double[][] centers, double radius, Rules rules,
                 Rules.Builds.valueOf(allOrNone(p.getProperty("keep-placed", "false"))), Integer.parseInt(p.getProperty("placed-buffer", "0")),
                 Rules.Entities.valueOf(allOrNone(p.getProperty("keep-entities", "false"))));
             return new Plan(Path.of(get(p, "world")), parseCenters(get(p, "centers")), Double.parseDouble(get(p, "radius")), rules,
+                Painting.parse(p.getProperty("painted", "")),
                 Path.of(get(p, "backups")), get(p, "jar"), get(p, "new-jar"), get(p, "sha256"), get(p, "label"), get(p, "finished-backup"));
         } catch (IllegalArgumentException e) {
             throw new IOException("damaged " + file.getFileName(), e);

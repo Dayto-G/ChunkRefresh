@@ -1,7 +1,15 @@
-Fixes maps with large areas in one solid color after an update.
+The map is now in the game: look, zoom, paint and choose there.
 
-- **Fixed:** after an update to 26.4.1, a new preview showed parts of the land you kept as solid blue, yellow, green or red, with nothing visible under it. The map now shows your land there too.
-- **Fixed:** in those same places, torches left in caves counted as builds, so balanced kept more old land than it should. Nothing you built was at risk.
-- **New:** places where no land exists yet, such as the border around explored land, now have dark stripes instead of solid red.
+Run `/chunkrefresh preview` and then `/chunkrefresh map`. A big map appears in the air in front of you. Only you can see it.
 
-To update, stop the server, replace the JAR in `plugins/` and start it again. Needs Paper 26.3 or newer, Java 25, and Linux.
+- **Zoom** with the mouse wheel. Click to move the map or press a button.
+- **Compare** careful, balanced and fresh with one click, and press **CHOOSE** for the one you want.
+- **Paint** land you want to keep or renew, in six brush sizes. **UNDO** and **REDO** work per brush stroke.
+- **Safe:** the renew brush skips builds, portals, pets, your keep list and the area around spawn. Hold Shift to include them. You then get a warning before you choose.
+- Painting changes nothing in the world until you choose and restart.
+
+The UNDO button only takes back brush strokes. `/chunkrefresh undo` still puts the whole server back to before the last update.
+
+**Changed:** `/chunkrefresh map` used to save pictures. That is now `/chunkrefresh map picture`. In the console, `chunkrefresh map <x> <z>` still saves them.
+
+To update, stop the server, replace the JAR in `plugins/` and start it again. Then run a new preview. Needs Paper 26.3 or newer, Java 25, and Linux.

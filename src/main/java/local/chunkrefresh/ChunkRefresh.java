@@ -2,6 +2,12 @@ package local.chunkrefresh;
 
 import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
+import io.papermc.paper.registry.data.dialog.type.DialogType;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -35,13 +42,11 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
     /** What the last preview decided, for drawing a part of it in detail. */
     private volatile Decided decided;
 
-    /** @param kept per level, the chunks to keep outside the radius */
-    private record Decided(Chunks.Dimension dim, double[][] chosen, double[][] centers, double radius, Map<String, Map<Long, PreviewMap.Kind>> kept) {
-        PreviewMap.Kind kind(String level, int cx, int cz) {
-            if (Chunks.inside(cx, cz, chosen, radius)) return PreviewMap.Kind.NEAR;
-            return kept.get(level).getOrDefault(Chunks.key(cx, cz), Chunks.inside(cx, cz, centers, radius) ? PreviewMap.Kind.LISTED : PreviewMap.Kind.REMOVED);
-        }
-    }
+    /** What people painted on the map in the game. */
+    private final Painting painting = new Painting();
+    private MapWall walls;
+
+    private record Decided(Chunks.Dimension dim, MapScreen.Scan scan) {}
 
     /** One plan per level, still without a Paper version. */
     private record Prepared(Map<String, Plan> plans) {}
@@ -50,9 +55,31 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
     public void onEnable() {
         saveDefaultConfig();
         registerCommand("chunkrefresh", "Update Paper and regenerate far-away chunks.", this);
+        try {
+            painting.load(Painting.file(getDataPath()));
+        } catch (IOException e) {
+            getLogger().warning("What was painted on the map is lost: " + reason(e));
+        }
+        walls = new MapWall(this, new MapWall.Host() {
+            @Override public MapScreen.Scan scan() { return decided == null ? null : decided.scan; }
+
+            @Override public boolean canConfirm() { return prepared != null; }
+
+            @Override public Painting painting() { return painting; }
+
+            @Override public Terrain read(int[] area, int blocksPerPixel) throws IOException {
+                Terrain terrain = new Terrain(blocksPerPixel, ChunkRefresh::mapColor);
+                Chunks.draw(decided.dim, area, terrain, threads());
+                return terrain;
+            }
+
+            @Override public void choose(Player player, String level) { askIfSure(player, level); }
+        });
         if (Files.exists(Plan.file(getDataPath()))) getLogger().warning("An update is waiting for the next restart.");
         if (Files.exists(Undo.file(getDataPath()))) getLogger().warning("An undo is waiting for the next restart.");
     }
+
+    @Override public void onDisable() { if (walls != null) walls.closeAll(); }
 
     @Override public String permission() { return "chunkrefresh.use"; }
 
@@ -71,7 +98,8 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             Prepared p = prepared;
             return p == null ? Rules.LEVELS : List.copyOf(p.plans.keySet());
         }
-        if (args.length == 3 && args[0].equalsIgnoreCase("confirm")) return List.of("unstable");
+        if (args.length > 2 && args[0].equalsIgnoreCase("confirm")) return List.of("unstable", "painted");
+        if (args.length == 2 && args[0].equalsIgnoreCase("map")) return List.of("picture", "close");
         return args.length > 1 ? List.of() : ACTIONS.stream().filter(a -> a.startsWith(typed)).toList();
     }
 
@@ -112,16 +140,22 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
                 }
                 preview(to, folder, spots, r, level);
             });
+        } else if (action.equals("map") && args.length == 2 && args[1].equalsIgnoreCase("close") && to instanceof Player p) {
+            walls.close(p);
+        } else if (action.equals("map") && (args.length == 1 || args.length == 3) && to instanceof Player p) {
+            openMap(p, args);
+        } else if (action.equals("map") && args.length >= 2 && args[1].equalsIgnoreCase("picture") && (args.length == 2 || args.length == 4)) {
+            drawPart(source, Stream.concat(Stream.of("map"), Arrays.stream(args).skip(2)).toArray(String[]::new));
         } else if (action.equals("map") && (args.length == 1 || args.length == 3)) {
             drawPart(source, args);
         } else if (action.equals("keep") && args.length >= 2 || action.equals("unkeep") && args.length == 2) {
             editKeepList(source, action.equals("keep"), args);
-        } else if (action.equals("confirm") && (args.length <= 2 || args.length == 3 && args[2].equalsIgnoreCase("unstable"))) {
+        } else if (action.equals("confirm") && Arrays.stream(args).skip(2).allMatch(a -> a.equalsIgnoreCase("unstable") || a.equalsIgnoreCase("painted"))) {
             reloadConfig();   // someone may just have changed allow-unstable
-            background(to, () -> confirm(to, args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : null, args.length == 3));
+            background(to, () -> confirm(to, args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : null, Set.copyOf(Arrays.stream(args).skip(2).map(a -> a.toLowerCase(Locale.ROOT)).distinct().toList())));
         } else if (action.equals("cancel") && args.length == 1) {
             background(to, () -> {
-                prepared = null;
+                forgetPreview();
                 boolean update = Files.deleteIfExists(Plan.file(getDataPath())), undo = Files.deleteIfExists(Undo.file(getDataPath()));
                 to.sendMessage(undo ? "The waiting undo is cancelled." : update ? "The waiting update is cancelled." : "Nothing was waiting.");
             });
@@ -132,11 +166,12 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             to.sendMessage("/chunkrefresh preview [radius] [x z | here] - scan the world and draw a map for each level. Changes nothing");
             to.sendMessage("The level says what stays outside the radius:");
             Rules.LEVELS.forEach(l -> to.sendMessage("  " + Rules.describe(l)));
-            to.sendMessage("/chunkrefresh map [x z] - draw one place of the last preview in full detail, by default around you");
+            to.sendMessage("/chunkrefresh map [x z] - open the map of the last preview in front of you, to look, paint and choose");
+            to.sendMessage("/chunkrefresh map picture [x z] - save one place of it as a picture in full detail");
             to.sendMessage("/chunkrefresh keep <radius> [x z] - always keep an area, by default around you");
             to.sendMessage("/chunkrefresh keep list - show those areas");
             to.sendMessage("/chunkrefresh unkeep <number> - take one off the list");
-            to.sendMessage("/chunkrefresh confirm <level> [unstable] - do it at the next restart. \"unstable\" also accepts an unfinished Paper version");
+            to.sendMessage("/chunkrefresh confirm <level> [unstable] [painted] - do it at the next restart. \"unstable\" also accepts an unfinished Paper version, \"painted\" also removes builds you painted over");
             to.sendMessage("/chunkrefresh cancel - call it off");
             to.sendMessage("/chunkrefresh undo - go back to how the server was before the last update");
         }
@@ -154,6 +189,58 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         if (args.length == 4) return List.of(SpawnFinder.Spot.parse(args[2] + "," + args[3], "from the command"));
         if (args.length == 3) throw new IllegalArgumentException("Give both x and z, such as: /chunkrefresh preview 1000 250 -400");
         return getConfig().getStringList("centers").stream().map(s -> SpawnFinder.Spot.parse(s, "config.yml")).toList();
+    }
+
+    private void openMap(Player player, String[] args) {
+        Decided last = decided;
+        if (last == null) { player.sendMessage("Run /chunkrefresh preview first. The map is forgotten when the server restarts."); return; }
+        Location at = player.getLocation();
+        double[] spawn = last.scan.levels().values().iterator().next().centers()[0];
+        boolean overworld = player.getWorld().equals(getServer().getWorlds().getFirst());
+        try {
+            int x = args.length == 3 ? Integer.parseInt(args[1]) : overworld ? at.getBlockX() : (int) spawn[0];
+            int z = args.length == 3 ? Integer.parseInt(args[2]) : overworld ? at.getBlockZ() : (int) spawn[1];
+            walls.open(player, "balanced", x, z);
+        } catch (NumberFormatException e) {
+            player.sendMessage("Use whole numbers, such as: /chunkrefresh map 1500 -300");
+        }
+    }
+
+    /** Chunks that someone painted over although they hold a build or are in a protected area. */
+    private static List<Long> paintedOver(MapScreen.Scan scan, String level, Map<Long, Painting.Mark> marks) {
+        Selection s = scan.levels().get(level).with(marks);
+        return marks.keySet().stream().filter(k -> scan.saved().contains(k) && s.kind((int) (k >> 32), (int) (long) k) == PreviewMap.Kind.ERASED
+            && s.guarded((int) (k >> 32), (int) (long) k)).sorted().toList();
+    }
+
+    private static String places(List<Long> chunks) {
+        return chunks.size() + (chunks.size() == 1 ? " chunk" : " chunks") + " with builds or in a protected area, such as at " + chunks.stream().limit(3)
+            .map(k -> ((int) (k >> 32) * 16 + 8) + ", " + ((int) (long) k * 16 + 8)).collect(Collectors.joining(" and at "));
+    }
+
+    /** The last question before a level is chosen on the map. */
+    private void askIfSure(Player player, String level) {
+        Decided last = decided;
+        if (last == null || prepared == null) return;
+        Map<Long, Painting.Mark> marks = painting.marks();
+        MapScreen screen = new MapScreen(last.scan, level, 0, 0);
+        screen.painted(marks, true, false, false);
+        long[] n = screen.counts();
+        List<Long> over = paintedOver(last.scan, level, marks);
+        List<DialogBody> text = new java.util.ArrayList<>();
+        text.add(DialogBody.plainMessage(Component.text(Rules.LEVELS.contains(level) ? Rules.describe(level) : "custom: your numbers from config.yml")));
+        text.add(DialogBody.plainMessage(Component.text(String.format(Locale.ROOT, "%,d chunks become new land", n[0]), NamedTextColor.RED)
+            .append(Component.text(String.format(Locale.ROOT, ", %,d stay", n[1]), NamedTextColor.GREEN))));
+        if (!over.isEmpty()) text.add(DialogBody.plainMessage(Component.text("WARNING: you painted over " + places(over) + ". Everything there will be removed!", NamedTextColor.YELLOW)));
+        text.add(DialogBody.plainMessage(Component.text("It happens at the next restart, after a backup of the whole server. Until then /chunkrefresh cancel calls it off.", NamedTextColor.GRAY)));
+        ActionButton yes = ActionButton.builder(Component.text(over.isEmpty() ? "Yes, choose " + level : "Yes, remove those too", over.isEmpty() ? NamedTextColor.GREEN : NamedTextColor.RED)).width(170)
+            .action(DialogAction.customClick((answer, who) -> getServer().getScheduler().runTask(this, () -> {
+                if (!painting.marks().equals(marks) || decided != last) { player.sendMessage("The map changed in the meantime. Choose again."); return; }
+                reloadConfig();
+                background(player, () -> confirm(player, level, Set.of("painted")));
+            }), ClickCallback.Options.builder().uses(1).build())).build();
+        ActionButton no = ActionButton.builder(Component.text("No, go back")).width(170).build();
+        player.showDialog(Dialog.create(b -> b.empty().base(DialogBase.builder(Component.text("Choose " + level + "?")).body(text).build()).type(DialogType.confirmation(yes, no))));
     }
 
     private void drawPart(CommandSourceStack source, String[] args) {
@@ -183,9 +270,10 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             List<int[]> there = Chunks.draw(last.dim, area, terrain, threads());
             if (there.isEmpty()) { to.sendMessage("No saved chunks there."); return; }
             to.sendMessage("Maps of the " + (PART * 32 + 16) + " by " + (PART * 32 + 16) + " blocks around " + x + ", " + z + ":");
-            for (String level : last.kept.keySet()) {
+            for (String level : last.scan.levels().keySet()) {
+                Selection selection = last.scan.levels().get(level).with(painting.marks());
                 PreviewMap map = new PreviewMap(terrain, "LEVEL: " + level);
-                for (int[] c : there) map.add(c[0], c[1], last.kind(level, c[0], c[1]));
+                for (int[] c : there) map.add(c[0], c[1], selection.kind(c[0], c[1]));
                 Path picture = getDataPath().resolve("detail-" + level + ".png");
                 map.save(picture);
                 to.sendMessage("  " + picture);
@@ -250,10 +338,16 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             }
             KeepList.Area changed = add ? added : areas.remove(remove - 1);
             KeepList.save(keepFile(), areas);
-            prepared = null;   // the preview no longer matches
+            forgetPreview();   // it no longer matches
             to.sendMessage((add ? "Always keeping " : "No longer keeping ") + changed + (Files.exists(Plan.file(getDataPath()))
                 ? ". The update that is already confirmed does not include this. Run preview and confirm again." : "."));
         });
+    }
+
+    /** The map can still be looked at. */
+    private void forgetPreview() {
+        prepared = null;
+        getServer().getScheduler().runTask(this, walls::refresh);
     }
 
     private interface Job { void run() throws IOException, InterruptedException; }
@@ -275,7 +369,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
     }
 
     private void preview(CommandSender to, Path world, List<SpawnFinder.Spot> spots, double radius, String level) throws IOException, InterruptedException {
-        prepared = null;
+        forgetPreview();
         Path server = Path.of("").toAbsolutePath();
         if (!world.toRealPath().startsWith(server.toRealPath()))
             throw new IOException("the world is outside the server folder, so a backup would miss it: " + world);
@@ -301,7 +395,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         Chunks.Dimension dim = Chunks.findOverworld(world);
         Terrain terrain = new Terrain(PreviewMap.blocksPerPixel(Chunks.longestSide(dim)), ChunkRefresh::mapColor);
         long started = System.nanoTime();
-        List<Map<Long, PreviewMap.Kind>> kept;
+        List<Selection.Found> kept;
         try (ScanProgress progress = to instanceof Player ? ScanProgress.bar(to) : ScanProgress.lines(to::sendMessage, 5000)) {
             kept = Chunks.findProtected(dim, world, centers, radius, List.copyOf(levels.values()), threads(), terrain, progress, to::sendMessage);
         }
@@ -310,19 +404,20 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         report.places(radius, Stream.concat(spots.stream().map(s -> s.x() + ", " + s.z() + " (" + s.source() + ")"),
             areas.stream().map(a -> a + " (keep list)")).toList());
 
-        Map<String, Map<Long, PreviewMap.Kind>> byLevel = new LinkedHashMap<>();
-        for (String l : levels.keySet()) byLevel.put(l, kept.get(byLevel.size()));
-        Decided now = new Decided(dim, Arrays.copyOf(centers, spots.size()), centers, radius, byLevel);
-        decided = now;
+        Map<Long, Painting.Mark> marks = painting.marks();
+        report.painted(marks);
+        Map<String, Selection> byLevel = new LinkedHashMap<>();
+        for (String l : levels.keySet()) byLevel.put(l, new Selection(centers, radius, kept.get(byLevel.size()), Map.of()));
+        Set<Long> chunks = new java.util.HashSet<>();
         for (String l : levels.keySet()) {
             PreviewMap map = new PreviewMap(terrain, "LEVEL: " + l);
             Map<PreviewMap.Kind, Integer> counts = new EnumMap<>(PreviewMap.Kind.class);
-            long[] n = Chunks.trim(dim, centers, radius, byLevel.get(l), false, (cx, cz, removed) -> {
-                PreviewMap.Kind kind = now.kind(l, cx, cz);
+            long[] n = Chunks.trim(dim, byLevel.get(l).with(marks), false, (cx, cz, kind) -> {
+                chunks.add(Chunks.key(cx, cz));
                 map.add(cx, cz, kind);
                 counts.merge(kind, 1, Integer::sum);
             });
-            counts.remove(PreviewMap.Kind.REMOVED);
+            counts.keySet().removeIf(k -> !k.stays());
             Path picture = getDataPath().resolve("preview-" + l + ".png");
             String saved = picture.toString();
             try {
@@ -348,8 +443,10 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             PendingUpdate.gigabytes(PendingUpdate.folderSize(server, backups)) + " to " + server.relativize(backups));
         Map<String, Plan> plans = new LinkedHashMap<>();
         for (var l : levels.entrySet())
-            plans.put(l.getKey(), new Plan(world, centers, radius, l.getValue(), backups, "", "", "", "", ""));
+            plans.put(l.getKey(), new Plan(world, centers, radius, l.getValue(), Map.of(), backups, "", "", "", "", ""));
+        decided = new Decided(dim, new MapScreen.Scan(byLevel, chunks, terrain));
         prepared = new Prepared(plans);
+        getServer().getScheduler().runTask(this, walls::refresh);
         report.next(List.copyOf(plans.keySet()), problem);
         report.lines().forEach(to::sendMessage);
     }
@@ -381,7 +478,8 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
 
     private static String reason(Exception e) { return e.getMessage() == null ? e.toString() : e.getMessage(); }
 
-    private void confirm(CommandSender to, String level, boolean unstable) throws IOException, InterruptedException {
+    /** @param agreed "unstable" for an unfinished Paper version, "painted" for removing builds that someone painted over */
+    private void confirm(CommandSender to, String level, Set<String> agreed) throws IOException, InterruptedException {
         Prepared p = prepared;
         if (p == null) {
             to.sendMessage(Files.exists(Plan.file(getDataPath())) ? "An update is already confirmed. It happens at the next restart."
@@ -395,6 +493,13 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             to.sendMessage((level == null ? "Which level?" : "The last preview has no level " + level + ".") + " Use: /chunkrefresh confirm " + String.join(" | ", p.plans.keySet()));
             return;
         }
+        Map<Long, Painting.Mark> marks = painting.marks();
+        List<Long> over = paintedOver(decided.scan, level, marks);
+        if (!over.isEmpty() && !agreed.contains("painted")) {
+            to.sendMessage("Not confirmed. On the map you painted over " + places(over) + ". Everything there would be removed.");
+            offer(to, "To do that: ", "remove those too", level, agreed, "painted");
+            return;
+        }
         Paper paper;
         try {
             paper = choosePaper(Path.of("").toAbsolutePath());
@@ -404,23 +509,30 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             return;
         }
         PaperBuild build = paper.build;
-        if (needsConsent(paper) && !unstable) {
+        if (needsConsent(paper) && !agreed.contains("unstable")) {
             to.sendMessage("Not confirmed. " + unfinished(build));
-            String command = "/chunkrefresh confirm " + level + " unstable";
-            to.sendMessage(Component.text("Best is to wait for the stable version. To use this one anyway: ").append(to instanceof Player
-                ? PreviewReport.button("use it anyway", command, "Puts the command in your chat. Nothing happens until you send it", NamedTextColor.RED) : Component.text(command)));
+            offer(to, "Best is to wait for the stable version. To use this one anyway: ", "use it anyway", level, agreed, "unstable");
             return;
         }
         if (build != null) {
             String name = "paper-" + build.version() + "-" + build.id() + ".jar";
             to.sendMessage("Downloading " + build.label() + "...");
             build.download(getDataPath().resolve(name), userAgent());
-            plan = new Plan(plan.world(), plan.centers(), plan.radius(), plan.rules(), plan.backups(), paper.jar, name, build.sha256(), build.label(), "");
+            plan = new Plan(plan.world(), plan.centers(), plan.radius(), plan.rules(), marks, plan.backups(), paper.jar, name, build.sha256(), build.label(), "");
+        } else {
+            plan = new Plan(plan.world(), plan.centers(), plan.radius(), plan.rules(), marks, plan.backups(), "", "", "", "", "");
         }
         plan.save(Plan.file(getDataPath()));
-        prepared = null;
+        forgetPreview();
         to.sendMessage("Ready, with level " + level + ". Restart the server when it suits you. The next start makes the backup and removes the chunks"
             + (build == null ? "." : ", then stops. Start it once more to run the new version."));
+    }
+
+    /** Shows the command that agrees to one more thing. */
+    private static void offer(CommandSender to, String why, String label, String level, Set<String> agreed, String word) {
+        String command = "/chunkrefresh confirm " + level + " " + Stream.concat(agreed.stream(), Stream.of(word)).sorted().collect(Collectors.joining(" "));
+        to.sendMessage(Component.text(why).append(to instanceof Player
+            ? PreviewReport.button(label, command, "Puts the command in your chat. Nothing happens until you send it", NamedTextColor.RED) : Component.text(command)));
     }
 
     private Path overworldFolder() {
@@ -450,7 +562,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             return;
         }
         new Undo(backup, world, version, bringsPaper, done.backups(), "").save(Undo.file(getDataPath()));
-        prepared = null;
+        forgetPreview();
         to.sendMessage("Ready. The undo happens at the next restart, before the world opens" + (bringsPaper
             ? ". The server then stops. Start it once more to run Minecraft " + version + "." : ". Put Paper " + version + " back before you start the server again."));
         to.sendMessage("Changed your mind? /chunkrefresh cancel");
