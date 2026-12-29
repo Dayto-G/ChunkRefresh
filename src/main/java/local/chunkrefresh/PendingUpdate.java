@@ -5,10 +5,12 @@ import java.io.InputStream;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
@@ -34,9 +36,11 @@ final class PendingUpdate {
 
     /** Most disks finish sooner with a few files at a time. */
     static final int COPY_THREADS = 4;
-    private static final Pattern UNFINISHED = Pattern.compile("\\d{8}-\\d{6}(-before-undo)?-incomplete");
+    private static final Pattern UNFINISHED = Pattern.compile("\\d{8}-\\d{6}(-before-undo)?(-\\d+)?-incomplete");
 
     private PendingUpdate() {}
+
+    static Path unfinishedBackup(Path dataFolder) { return dataFolder.resolve("unfinished-backup.txt"); }
 
     static Result run(Path server, Path dataFolder, Consumer<String> log) {
         Path file = Plan.file(dataFolder);
@@ -49,7 +53,7 @@ final class PendingUpdate {
                 throw new IOException("the downloaded Paper jar is damaged");
             Chunks.findOverworld(plan.world());
             if (plan.finishedBackup().isEmpty()) {
-                plan = plan.withBackup(backUp(server, plan.backups(), "", Set.of(file.toAbsolutePath()), log));
+                plan = plan.withBackup(backUp(server, plan.backups(), "", unfinishedBackup(dataFolder), Set.of(file.toAbsolutePath()), log));
                 plan.save(file);
             }
         } catch (IOException | RuntimeException e) {
@@ -102,16 +106,29 @@ final class PendingUpdate {
     /**
      * Copies the server folder. The copy only gets its final name once it is complete.
      *
+     * @param note     where to write down which backup is being made, to clean up if it is interrupted
      * @param leaveOut files that must not be in it, such as a plan that would run again after someone puts the backup back
      */
-    static Path backUp(Path server, Path backups, String suffix, Set<Path> leaveOut, Consumer<String> log) throws IOException {
+    static Path backUp(Path server, Path backups, String suffix, Path note, Set<Path> leaveOut, Consumer<String> log) throws IOException {
         Files.createDirectories(backups);
-        deleteUnfinished(backups);
+        deleteUnfinished(backups, note);
         long size = folderSize(server, backups);
         if (Files.getFileStore(backups).getUsableSpace() < size * 1.1)
             throw new IOException("not enough free disk space for a backup of " + gigabytes(size));
-        String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + suffix;
+        String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + suffix, name = time;
+        for (int i = 2; ; i++) {   // another server can make a backup in the same second
+            try {
+                Files.createDirectory(backups.resolve(name + "-incomplete"));
+                if (!Files.exists(backups.resolve(name))) break;
+                Files.delete(backups.resolve(name + "-incomplete"));
+            } catch (FileAlreadyExistsException e) {
+                // Try the next name.
+            }
+            name = time + "-" + i;
+        }
         Path partial = backups.resolve(name + "-incomplete");
+        Files.createDirectories(note.getParent());
+        Files.writeString(note, partial.getFileName().toString());
         log.accept("Backing up " + gigabytes(size) + ". Do not stop the server...");
         List<Path> files = new ArrayList<>();
         walk(server, backups, new SimpleFileVisitor<>() {
@@ -120,7 +137,7 @@ final class PendingUpdate {
                 return FileVisitResult.CONTINUE;
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
-                if (Files.isRegularFile(f) && !leaveOut.contains(f.toAbsolutePath())) files.add(f);
+                if (Files.isRegularFile(f) && !f.toAbsolutePath().equals(note.toAbsolutePath()) && !leaveOut.contains(f.toAbsolutePath())) files.add(f);
                 return FileVisitResult.CONTINUE;
             }
         });
@@ -128,31 +145,36 @@ final class PendingUpdate {
             Chunks.runAll(files.stream().<Callable<Path>>map(f -> () ->
                 Files.copy(f, partial.resolve(server.relativize(f)), StandardCopyOption.COPY_ATTRIBUTES)).toList(), COPY_THREADS, p -> { });
         } catch (IOException e) {
-            deleteUnfinished(backups);
+            deleteUnfinished(backups, note);
             throw e;
         }
         Path done = backups.resolve(name);
         Files.move(partial, done);
+        Files.deleteIfExists(note);
         log.accept("Backup finished: " + done);
         return done;
     }
 
-    /** Removes what is left of backups that were interrupted. They are as large as the server and of no use. What cannot be deleted stays. */
-    private static void deleteUnfinished(Path backups) {
-        List<Path> left;
-        try (Stream<Path> all = Files.list(backups)) { left = all.filter(p -> UNFINISHED.matcher(p.getFileName().toString()).matches()).toList(); }
-        catch (IOException e) { return; }
-        for (Path folder : left) try {
-            Files.walkFileTree(folder, new SimpleFileVisitor<>() {
-                @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException { Files.delete(f); return FileVisitResult.CONTINUE; }
-                @Override public FileVisitResult postVisitDirectory(Path d, IOException e) throws IOException {
-                    if (e != null) throw e;
-                    Files.delete(d);
-                    return FileVisitResult.CONTINUE;
-                }
-            });
-        } catch (IOException e) {
-            // The next backup tries again.
+    /**
+     * Removes what is left of a backup of this server that was interrupted. It is as large as the server and of no use.
+     * Other servers can use the same folder, so this only touches the one that is written down in the note.
+     */
+    private static void deleteUnfinished(Path backups, Path note) {
+        try {
+            if (!Files.exists(note)) return;
+            Path folder = backups.resolve(Files.readString(note).strip());
+            if (backups.equals(folder.getParent()) && UNFINISHED.matcher(folder.getFileName().toString()).matches() && Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS))
+                Files.walkFileTree(folder, new SimpleFileVisitor<>() {
+                    @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException { Files.delete(f); return FileVisitResult.CONTINUE; }
+                    @Override public FileVisitResult postVisitDirectory(Path d, IOException e) throws IOException {
+                        if (e != null) throw e;
+                        Files.delete(d);
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
+            Files.delete(note);
+        } catch (IOException | RuntimeException e) {
+            // What cannot be deleted stays. The next backup tries again.
         }
     }
 

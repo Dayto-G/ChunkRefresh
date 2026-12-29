@@ -93,7 +93,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
                 if (Files.getFileStore(server).getUsableSpace() < (present + Math.max(0, after - present)) * 1.1)
                     throw new IOException("not enough free disk space. The undo first saves the present state, which takes " + PendingUpdate.gigabytes(present));
                 undo = new Undo(undo.backup, undo.world, undo.version, undo.bringsPaper, undo.backups,
-                    PendingUpdate.backUp(server, undo.backups, "-before-undo", Set.of(file.toAbsolutePath()), log).toString());
+                    PendingUpdate.backUp(server, undo.backups, "-before-undo", PendingUpdate.unfinishedBackup(dataFolder), Set.of(file.toAbsolutePath()), log).toString());
                 undo.save(file);
             }
         } catch (IOException | RuntimeException e) {

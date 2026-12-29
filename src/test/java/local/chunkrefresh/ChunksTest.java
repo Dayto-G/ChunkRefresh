@@ -118,16 +118,39 @@ final class ChunksTest {
         }
     }
 
-    @Test void interruptedBackupsDoNotPileUp() throws IOException {
-        Path backups = server.resolve("update-backups");
-        Files.createDirectories(backups.resolve("20260101-000000-incomplete/world"));
-        Files.writeString(backups.resolve("20260101-000000-incomplete/world/a"), "half");
-        Files.createDirectories(backups.resolve("20260102-000000"));
-        Files.createDirectories(backups.resolve("mine-incomplete"));
-        Path done = PendingUpdate.backUp(server, backups, "", Set.of(), m -> { });
-        try (var all = Files.list(backups)) {
-            assertEquals(Set.of("20260102-000000", "mine-incomplete", done.getFileName().toString()), all.map(p -> p.getFileName().toString()).collect(java.util.stream.Collectors.toSet()));
+    @Test void interruptedBackupsDoNotPileUpButOtherServersKeepTheirs() throws IOException {
+        Path backups = server.resolve("update-backups"), note = PendingUpdate.unfinishedBackup(server.resolve("plugins/ChunkRefresh"));
+        for (String name : new String[] {"20260101-000000-incomplete", "20260101-000001-incomplete", "20260102-000000"}) {
+            Files.createDirectories(backups.resolve(name + "/world"));
+            Files.writeString(backups.resolve(name + "/world/a"), "x");
         }
+        Files.createDirectories(note.getParent());
+        Files.writeString(note, "20260101-000000-incomplete");
+        Path first = PendingUpdate.backUp(server, backups, "", note, Set.of(), m -> { });
+        assertFalse(Files.exists(backups.resolve("20260101-000000-incomplete")), "left by this server");
+        assertTrue(Files.exists(backups.resolve("20260101-000001-incomplete/world/a")), "another server may still be busy with it");
+        assertTrue(Files.exists(backups.resolve("20260102-000000/world/a")));
+        assertFalse(Files.exists(note));
+        assertFalse(Files.exists(first.resolve("plugins/ChunkRefresh/unfinished-backup.txt")));
+        for (String bad : new String[] {"20260102-000000", "../plugins", "", "."}) {
+            Files.writeString(note, bad);
+            assertNotEquals(first, PendingUpdate.backUp(server, backups, "", note, Set.of(), m -> { }), "a name of its own, also within one second");
+            assertTrue(Files.exists(backups.resolve("20260102-000000/world/a")) && Files.exists(server.resolve("paper.jar")), bad);
+        }
+    }
+
+    @Test void aFailedBackupLeavesNothingBehind() throws IOException {
+        Path backups = server.resolve("update-backups"), note = PendingUpdate.unfinishedBackup(server.resolve("plugins/ChunkRefresh"));
+        // The file disappears between listing and copying.
+        assertThrows(IOException.class, () -> PendingUpdate.backUp(server, backups, "", note, new java.util.AbstractSet<Path>() {
+            @Override public boolean contains(Object o) {
+                try { if (o.toString().endsWith("paper.jar")) Files.delete((Path) o); } catch (IOException e) { throw new AssertionError(e); }
+                return false;
+            }
+            @Override public java.util.Iterator<Path> iterator() { return java.util.Collections.emptyIterator(); }
+            @Override public int size() { return 1; }
+        }, m -> { }));
+        try (var all = Files.list(backups)) { assertEquals(0, all.count()); }
     }
 
     @Test void aStopAfterTheBackupDoesNotClaimThatNothingChanged() throws IOException {

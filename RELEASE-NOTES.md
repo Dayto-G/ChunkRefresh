@@ -1,12 +1,8 @@
-Bug fixes, mostly for painting on the map in the game. If you use the **RENEW** brush, please update.
+A last check of the bug fixes in 1.5.1. It found one mistake in a new fix.
 
-- **Fixed: RENEW could remove a base without Shift.** Where players spent a long time, ChunkRefresh did not check for buildings, so the brush did not skip them. Now it does. If you already painted with RENEW, run a new preview and look at the map again before you choose.
-- **Fixed: a line across the map.** Pressing a button and painting right after it drew a line from your last brush stroke to the new one. **UNDO** then took back both strokes.
-- **Fixed: gaps in brush strokes** when you move the crosshair fast or are zoomed out far.
-- **Fixed: maps of players could turn blank.** After an undo of the whole server, the map screen could take over maps that players made later.
-- **Fixed: failed backups stayed on the disk.** What is left of an interrupted backup is now removed.
-- **Fixed:** if an update stopped halfway, a message could say that nothing was changed although chunks were already removed.
+- **Fixed:** 1.5.1 removes what is left of an interrupted backup. If several servers use the same backup folder, it could also remove a backup that another server was still making. Now it only removes its own.
+- **Fixed:** two servers that start a backup in the same second in the same folder no longer get the same name.
 
-The three levels keep exactly the same land as before.
+Coming from 1.5.0 or older? Then read [what 1.5.1 fixed](https://github.com/Dayto-G/ChunkRefresh/releases/tag/v1.5.1) too, above all in the **RENEW** brush.
 
 To update, stop the server, replace the JAR in `plugins/` and start it again. Then run a new preview. Needs Paper 26.3 or newer, Java 25, and Linux.
