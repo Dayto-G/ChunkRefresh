@@ -12,10 +12,10 @@ New Minecraft versions add new land, but only in places where nobody has been ye
 
 1. [Download it](https://github.com/Dayto-G/ChunkRefresh/releases) (the `.jar` file of the top version), put it in your `plugins` folder and restart the server.
 2. Type `/chunkrefresh preview`, and when it is done `/chunkrefresh map`. A big map appears in front of you.
-3. Pick a level and press **CHOOSE**, then yes. Not sure? Take **Balanced**.
-4. Restart the server. When it stops by itself, start it once more. Done!
+3. Pick a level and press **CHOOSE**. Not sure? Take **Balanced**.
+4. Press **Yes, restart now**. Players get a 30 second warning, and the server does the rest by itself. When you are back, the chat tells you whether it worked. Done!
 
-Nothing changes in your world before that restart.
+**Not happy with it?** Type `/chunkrefresh undo` and press **Undo and restart now**.
 
 ![The map as a player sees it](docs/map-in-game.png)
 
@@ -40,11 +40,15 @@ For server operators, or anyone with the permission `chunkrefresh.use`. In the c
 | Always keep 200 blocks around me | `/chunkrefresh keep 200` |
 | See my protected places (the keep list) | `/chunkrefresh keep list` |
 | Stop protecting number 2 on that list | `/chunkrefresh unkeep 2` |
-| **Update** (happens at the next restart) | |
+| **Update** (the server restarts by itself) | |
 | Choose a level without the map | `/chunkrefresh confirm balanced` (or `careful`, `fresh`) |
-| **Change my mind** | |
-| Stop it, before the restart | `/chunkrefresh cancel` |
-| Go back, after the update. **What players did since is lost!** | `/chunkrefresh undo` |
+| Same, but wait until I restart the server myself | `/chunkrefresh confirm balanced later` |
+| Stop it, also during the countdown | `/chunkrefresh cancel` |
+| **Go back** (what players did since is lost!) | |
+| Undo the last update. It explains first, then asks | `/chunkrefresh undo` |
+| Go back further: see all backups, then choose number 2 | `/chunkrefresh undo list`, then `/chunkrefresh undo 2` |
+| **Check** | |
+| Did it work? Is something planned? | `/chunkrefresh status` |
 
 ### On the map
 
@@ -141,13 +145,26 @@ Change these in `plugins/ChunkRefresh/config.yml`. The preview then also shows a
 
 `/chunkrefresh undo` puts everything back to right before the last update: all worlds, items, other plugins and the old Paper version. **Everything players did since is lost.** You cannot undo only one area.
 
-1. Run `/chunkrefresh undo`, read the warning, then run `/chunkrefresh undo confirm`.
-2. Restart the server. It saves the present state in `update-backups/`, puts the backup back and stops. This needs as much free disk space as the server folder.
-3. Start it again.
+1. Type `/chunkrefresh undo`. It shows which version and date you go back to. Nothing happens yet.
+2. Press **Undo and restart now**. In the console, type the command that it shows.
+3. Players get a warning, and the server does the rest by itself. When you are back, the chat says "The undo worked!"
+
+**Updated twice?** `undo` goes back one update. To go back further, use `/chunkrefresh undo list` and choose the backup with the old version.
+
+**Changed your mind after an undo?** How the server was just before the undo is saved too, and is in the same list. This needs as much free disk space as the server folder.
 
 ChunkRefresh, its settings and your protected places stay as they are.
 
 **If the server does not start at all:** stop it and replace its files with those in `update-backups/<date>/`. Delete `plugins/ChunkRefresh/pending.properties` before you start it, or a backup from version 1.3 or older starts the update again.
+
+</details>
+
+<details>
+<summary><b>The restart</b></summary>
+
+The server closes normally, so everything is saved. Then it starts itself again with the same start command, twice if the Paper version changes. To a start script, panel or service it looks like the server just kept running.
+
+In `config.yml` you can change the warning time (`restart-countdown-seconds`). With `restart-by-itself: false` you restart the server yourself. If the Paper version changes, it then stops halfway, and you start it once more.
 
 </details>
 

@@ -121,6 +121,60 @@ final class UndoTest {
         assertPutBack();
     }
 
+    /** The console is easy to miss, so the game has to say it too. */
+    @Test void tellsWhatIsPlannedAndHowItWent() throws IOException {
+        assertEquals("", waiting("26.4.1", true));
+        confirm(true);
+        assertTrue(waiting("26.4.1", true).contains("back to Minecraft 26.3. It has not happened yet.") && waiting("26.4.1", true).contains("does the rest by itself"));
+        assertTrue(waiting("26.4.1", false).contains("2. Start it once more"));
+        run("26.4.1");
+        assertEquals("", waiting("26.3", true));
+        assertTrue(Files.readString(data.resolve("last-result.txt")).startsWith("The undo worked! You are back on Minecraft 26.3."));
+        confirm(false);
+        assertTrue(waiting("26.4.1", true).contains("Choose 26.3 there, then restart"));
+        Files.move(backup, server.resolve("elsewhere"));
+        run("26.3");
+        assertTrue(Files.readString(data.resolve("last-result.txt")).startsWith("The undo did NOT happen. Nothing was changed.\nReason: the backup is gone"));
+    }
+
+    private String waiting(String running, boolean alone) {
+        return Notices.waiting(data, running, alone, true).stream().map(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()::serialize).collect(java.util.stream.Collectors.joining("\n"));
+    }
+
+    @Test void waitsForAServerThatIsStillClosing() throws Exception {
+        Path lock = server.resolve("world/session.lock");
+        write(lock, "x");
+        java.nio.channels.FileChannel old = java.nio.channels.FileChannel.open(lock, java.nio.file.StandardOpenOption.WRITE);
+        old.lock();
+        Thread closing = new Thread(() -> { try { Thread.sleep(1500); old.close(); } catch (Exception e) { throw new AssertionError(e); } });
+        closing.start();
+        confirm(true);
+        assertEquals(Undo.Result.DONE_NEW_JAR, run("26.4.1"));
+        closing.join();
+    }
+
+    @Test void listsWholeBackupsNewestFirst() throws IOException {
+        Path folder = server.resolve("list");
+        for (String[] b : new String[][] {{"20261228-101500", "26.3"}, {"20261229-144439", "26.4.1"}, {"20261229-171944-before-undo", "26.4.1"}, {"20261229-180000-incomplete", "26.4.1"}, {"mine", "26.3"}}) {
+            Files.createDirectories(folder.resolve(b[0] + "/world"));
+            try (var out = new java.io.DataOutputStream(new java.util.zip.GZIPOutputStream(Files.newOutputStream(folder.resolve(b[0] + "/world/level.dat"))))) {
+                out.writeByte(10); out.writeUTF("");
+                out.writeByte(10); out.writeUTF("Data");
+                out.writeByte(10); out.writeUTF("Version");
+                out.writeByte(8); out.writeUTF("Name"); out.writeUTF(b[1]);
+                out.writeByte(0); out.writeByte(0); out.writeByte(0);
+            }
+        }
+        Files.createDirectories(folder.resolve("20261227-000000/other-world"));
+        List<Backups.Backup> all = Backups.list(folder, Path.of("world"));
+        assertEquals(List.of("29 Dec 2026, 17:19, Minecraft 26.4.1, before an undo", "29 Dec 2026, 14:44, Minecraft 26.4.1, before an update", "28 Dec 2026, 10:15, Minecraft 26.3, before an update"),
+            all.stream().map(Backups.Backup::describe).toList());
+        assertEquals("20261228-101500", Backups.find(all, "3").name());
+        assertEquals("26.3", Backups.find(all, "20261228-101500").version());
+        assertNull(Backups.find(all, "4"));
+        assertNull(Backups.find(all, "../mine"));
+    }
+
     @Test void changesNothingWithoutTheBackup() throws IOException {
         confirm(true);
         Files.move(backup, server.resolve("elsewhere"));

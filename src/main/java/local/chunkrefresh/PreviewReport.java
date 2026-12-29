@@ -98,13 +98,20 @@ final class PreviewReport {
         if (problem != null) lines.add(Component.text("Not yet: ", WARN, TextDecoration.BOLD).append(plain(problem, WARN)));
         Component choose = Component.text("Choose: ", QUIET);
         if (hover) {
-            for (String l : levels) choose = choose.append(button(upper(l.substring(0, 1)) + l.substring(1), "/chunkrefresh confirm " + l, "Puts the command in your chat. Nothing happens until you send it", color(l))).append(Component.space());
+            for (String l : levels) choose = choose.append(button(upper(l.substring(0, 1)) + l.substring(1), "/chunkrefresh confirm " + l, "Puts the command in your chat. Once you send it, the update is planned", color(l))).append(Component.space());
         } else {
             choose = choose.append(Component.text("/chunkrefresh confirm " + String.join(" | ", levels), NamedTextColor.WHITE));
         }
         lines.add(choose);
         lines.add(Component.text("Keep a red place: stand there, then ", QUIET).append(button("keep 200", "/chunkrefresh keep 200", "Keeps 200 blocks around you. Preview again afterwards")));
         lines.add(Component.text("Nothing has changed yet.", QUIET));
+    }
+
+    static Component heading(String text) { return Component.text("--- " + text + " ---", TITLE, TextDecoration.BOLD); }
+
+    /** Runs a command at once. */
+    static Component runButton(String text, String command, String help, TextColor color) {
+        return Component.text("[" + text + "]", color, TextDecoration.BOLD).clickEvent(ClickEvent.runCommand(command)).hoverEvent(HoverEvent.showText(Component.text(help, QUIET)));
     }
 
     /** Puts a command in the player's chat, without sending it. */

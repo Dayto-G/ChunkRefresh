@@ -51,3 +51,9 @@ backup-folder: update-backups
 
 # How the plugin names itself to PaperMC. They ask for a contact link or email here.
 user-agent: "ChunkRefresh/1.0"
+
+# After you confirm, the server warns the players, restarts and starts itself again until everything is done.
+# false: you restart it yourself, and start it once more when it stops halfway.
+restart-by-itself: true
+# How long players are warned before that restart.
+restart-countdown-seconds: 30

@@ -36,6 +36,7 @@ final class PendingUpdate {
 
     /** Most disks finish sooner with a few files at a time. */
     static final int COPY_THREADS = 4;
+    private static final int WAIT_SECONDS = 60;
     private static final Pattern UNFINISHED = Pattern.compile("\\d{8}-\\d{6}(-before-undo)?(-\\d+)?-incomplete");
 
     private PendingUpdate() {}
@@ -48,7 +49,7 @@ final class PendingUpdate {
         Plan plan = null;
         try {
             plan = Plan.load(file);
-            checkUnused(plan.world());
+            waitUntilUnused(plan.world(), log);
             if (!plan.jar().isEmpty() && !sha256(dataFolder.resolve(plan.newJar())).equalsIgnoreCase(plan.sha256()))
                 throw new IOException("the downloaded Paper jar is damaged");
             Chunks.findOverworld(plan.world());
@@ -59,6 +60,7 @@ final class PendingUpdate {
         } catch (IOException | RuntimeException e) {
             log.accept(plan == null || plan.finishedBackup().isEmpty() ? "UPDATE CANCELLED, nothing was changed: " + e
                 : "UPDATE STOPPED: " + e + ". An earlier start may already have removed chunks. Backup of the server before the update: " + plan.finishedBackup());
+            Notices.keep(dataFolder, "The update did NOT happen.\nReason: " + Notices.reason(e) + "\nSolve that, then run /chunkrefresh preview and choose again.");
             try {
                 Files.move(file, file.resolveSibling("cancelled.properties"), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e2) {
@@ -84,11 +86,31 @@ final class PendingUpdate {
             Files.deleteIfExists(Painting.file(dataFolder));   // it was about the land of before
             if (!plan.newJar().isEmpty()) Files.deleteIfExists(dataFolder.resolve(plan.newJar()));
             log.accept("Backup of the server before the update: " + plan.finishedBackup());
+            Notices.keep(dataFolder, "The update worked!" + (plan.jar().isEmpty() ? "" : " This is now " + plan.label() + ".") + "\n" + n[0] + " chunks become new land when someone goes there, " + n[1] + " stayed.\nNot happy with it? /chunkrefresh undo");
             return plan.jar().isEmpty() ? Result.DONE_TRIM_ONLY : Result.DONE_NEW_JAR;
         } catch (IOException | RuntimeException e) {
             log.accept("UPDATE FAILED PARTWAY: " + e);
             log.accept("The next start tries again. To give up, delete " + file + " and put the backup back by hand: " + plan.finishedBackup());
             return Result.FAILED_PARTWAY;
+        }
+    }
+
+    /** After a restart, the old server can need a moment to close. */
+    static void waitUntilUnused(Path world, Consumer<String> log) throws IOException {
+        for (int i = 0; ; i++) {
+            try {
+                checkUnused(world);
+                return;
+            } catch (IOException e) {
+                if (i >= WAIT_SECONDS) throw e;
+                if (i == 0) log.accept("The world is still in use, maybe by the server that is closing. Waiting for at most " + WAIT_SECONDS + " seconds...");
+            }
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted", e);
+            }
         }
     }
 
@@ -112,9 +134,7 @@ final class PendingUpdate {
     static Path backUp(Path server, Path backups, String suffix, Path note, Set<Path> leaveOut, Consumer<String> log) throws IOException {
         Files.createDirectories(backups);
         deleteUnfinished(backups, note);
-        long size = folderSize(server, backups);
-        if (Files.getFileStore(backups).getUsableSpace() < size * 1.1)
-            throw new IOException("not enough free disk space for a backup of " + gigabytes(size));
+        long size = checkSpace(server, backups);
         String time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + suffix, name = time;
         for (int i = 2; ; i++) {   // another server can make a backup in the same second
             try {
@@ -176,6 +196,13 @@ final class PendingUpdate {
         } catch (IOException | RuntimeException e) {
             // What cannot be deleted stays. The next backup tries again.
         }
+    }
+
+    /** Gives the size of a backup, or fails if there is no room for it. */
+    static long checkSpace(Path server, Path backups) throws IOException {
+        long size = folderSize(server, backups), free = Files.getFileStore(backups).getUsableSpace();
+        if (free < size * 1.1) throw new IOException("not enough free disk space. The backup needs " + gigabytes((long) (size * 1.1)) + " and there is " + gigabytes(free));
+        return size;
     }
 
     static long folderSize(Path server, Path skip) throws IOException {

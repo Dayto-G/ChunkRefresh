@@ -87,17 +87,16 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
                         + ". To call it off: /chunkrefresh cancel");
                     return Result.WAITING_FOR_OLD_PAPER;
                 }
-                PendingUpdate.checkUnused(undo.world);
+                PendingUpdate.waitUntilUnused(undo.world, log);
                 if (!Files.isDirectory(undo.backup.resolve(server.relativize(undo.world)))) throw new IOException("the backup is gone or has no world: " + undo.backup);
-                long present = PendingUpdate.folderSize(server, undo.backups), after = PendingUpdate.folderSize(undo.backup, undo.backups);
-                if (Files.getFileStore(server).getUsableSpace() < (present + Math.max(0, after - present)) * 1.1)
-                    throw new IOException("not enough free disk space. The undo first saves the present state, which takes " + PendingUpdate.gigabytes(present));
+                checkSpace(server, undo.backup, undo.backups);
                 undo = new Undo(undo.backup, undo.world, undo.version, undo.bringsPaper, undo.backups,
                     PendingUpdate.backUp(server, undo.backups, "-before-undo", PendingUpdate.unfinishedBackup(dataFolder), Set.of(file.toAbsolutePath()), log).toString());
                 undo.save(file);
             }
         } catch (IOException | RuntimeException e) {
             log.accept("UNDO CANCELLED, nothing was changed: " + e);
+            Notices.keep(dataFolder, "The undo did NOT happen. Nothing was changed.\nReason: " + Notices.reason(e) + "\nSolve that, then run /chunkrefresh undo again.");
             try {
                 Files.move(file, file.resolveSibling("cancelled-undo.properties"), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e2) {
@@ -112,6 +111,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
             if (Files.exists(finished)) Files.move(finished, finished.resolveSibling("undone.properties"), StandardCopyOption.REPLACE_EXISTING);
             Files.delete(file);
             log.accept("The server is back to how it was before the update, with Minecraft " + undo.version + ".");
+            Notices.keep(dataFolder, "The undo worked! You are back on Minecraft " + undo.version + ".\nHow it was just before the undo is saved too: /chunkrefresh undo list");
             log.accept("How it was just before this undo is saved in " + undo.savedPresent);
             return undo.bringsPaper ? Result.DONE_NEW_JAR : Result.DONE;
         } catch (IOException | RuntimeException e) {
@@ -119,6 +119,12 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
             log.accept("The next start goes on with it. How the server was just before the undo is saved in " + undo.savedPresent);
             return Result.FAILED_PARTWAY;
         }
+    }
+
+    /** Fails if there is no room for the undo, which first saves the present state. */
+    static void checkSpace(Path server, Path backup, Path backups) throws IOException {
+        long need = (long) (Math.max(PendingUpdate.folderSize(server, backups), PendingUpdate.folderSize(backup, backups)) * 1.1), free = Files.getFileStore(server).getUsableSpace();
+        if (free < need) throw new IOException("not enough free disk space. The undo first saves the present state. It needs " + PendingUpdate.gigabytes(need) + " and there is " + PendingUpdate.gigabytes(free));
     }
 
     private void putBack(Path server, Path dataFolder, Path ownJar) throws IOException {

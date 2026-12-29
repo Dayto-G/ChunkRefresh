@@ -33,7 +33,10 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
-    private static final List<String> ACTIONS = List.of("preview", "map", "keep", "unkeep", "confirm", "cancel", "undo");
+    private static final List<String> ACTIONS = List.of("preview", "map", "keep", "unkeep", "confirm", "cancel", "undo", "status");
+
+    /** What can follow the level in "confirm". */
+    private static final List<String> AGREED = List.of("unstable", "painted", "later");
 
     private final AtomicBoolean busy = new AtomicBoolean();
     /** The last preview, from which "confirm" takes a level. */
@@ -45,6 +48,8 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
     /** What people painted on the map in the game. */
     private final Painting painting = new Painting();
     private MapWall walls;
+    private Notices notices;
+    private final Countdown countdown = new Countdown(this);
 
     private record Decided(Chunks.Dimension dim, MapScreen.Scan scan) {}
 
@@ -75,8 +80,9 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
 
             @Override public void choose(Player player, String level) { askIfSure(player, level); }
         });
-        if (Files.exists(Plan.file(getDataPath()))) getLogger().warning("An update is waiting for the next restart.");
-        if (Files.exists(Undo.file(getDataPath()))) getLogger().warning("An undo is waiting for the next restart.");
+        notices = new Notices(this, getDataPath(), getServer().getMinecraftVersion());
+        getServer().getPluginManager().registerEvents(notices, this);
+        Stream.concat(notices.result().stream(), notices.waiting(false).stream()).forEach(getComponentLogger()::warn);
     }
 
     @Override public void onDisable() { if (walls != null) walls.closeAll(); }
@@ -93,13 +99,15 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             if (args.length == 2 + skip) return List.of(getConfig().getString("radius", "1000"));
             return args.length == 3 + skip ? List.of("here") : List.of();
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("undo")) return List.of("confirm");
+        if (args.length == 2 && args[0].equalsIgnoreCase("undo")) return Stream.of("list", "confirm").filter(s -> s.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+        if (args.length == 3 && args[0].equalsIgnoreCase("undo")) return List.of("confirm");
+        if (args.length == 4 && args[0].equalsIgnoreCase("undo")) return List.of("later");
         if (args.length == 2 && args[0].equalsIgnoreCase("confirm")) {
             Prepared p = prepared;
             String last = args[1].toLowerCase(Locale.ROOT);
             return (p == null ? Rules.LEVELS : p.plans.keySet()).stream().filter(l -> l.startsWith(last)).toList();
         }
-        if (args.length > 2 && args[0].equalsIgnoreCase("confirm")) return List.of("unstable", "painted");
+        if (args.length > 2 && args[0].equalsIgnoreCase("confirm")) return AGREED;
         if (args.length == 2 && args[0].equalsIgnoreCase("map")) return List.of("picture", "close");
         return args.length > 1 ? List.of() : ACTIONS.stream().filter(a -> a.startsWith(typed)).toList();
     }
@@ -151,18 +159,26 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             drawPart(source, args);
         } else if (action.equals("keep") && args.length >= 2 || action.equals("unkeep") && args.length == 2) {
             editKeepList(source, action.equals("keep"), args);
-        } else if (action.equals("confirm") && Arrays.stream(args).skip(2).allMatch(a -> a.equalsIgnoreCase("unstable") || a.equalsIgnoreCase("painted"))) {
+        } else if (action.equals("confirm") && Arrays.stream(args).skip(2).allMatch(a -> AGREED.contains(a.toLowerCase(Locale.ROOT)))) {
             reloadConfig();   // someone may just have changed allow-unstable
             background(to, () -> confirm(to, args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : null, Set.copyOf(Arrays.stream(args).skip(2).map(a -> a.toLowerCase(Locale.ROOT)).distinct().toList())));
         } else if (action.equals("cancel") && args.length == 1) {
             background(to, () -> {
-                forgetPreview();
                 boolean update = Files.deleteIfExists(Plan.file(getDataPath())), undo = Files.deleteIfExists(Undo.file(getDataPath()));
+                getServer().getScheduler().runTask(this, countdown::stop);
                 to.sendMessage(undo ? "The waiting undo is cancelled." : update ? "The waiting update is cancelled." : "Nothing was waiting.");
             });
-        } else if (action.equals("undo") && (args.length == 1 || args.length == 2 && args[1].equalsIgnoreCase("confirm"))) {
+        } else if (action.equals("undo") && args.length <= 4) {
+            List<String> words = new java.util.ArrayList<>(Arrays.asList(args).subList(1, args.length));
+            boolean later = words.size() > 1 && words.getLast().equalsIgnoreCase("later") && words.removeLast() != null;
+            boolean sure = !words.isEmpty() && words.getLast().equalsIgnoreCase("confirm") && words.removeLast() != null;
+            if (words.size() > 1 || later && !sure) { to.sendMessage("Use: /chunkrefresh undo, or /chunkrefresh undo list"); return; }
+            String which = words.isEmpty() ? null : words.getFirst();
+            boolean list = !sure && "list".equalsIgnoreCase(which);
             Path folder = overworldFolder();
-            background(to, () -> undo(to, folder, args.length == 2));
+            background(to, () -> undo(to, folder, which, list, sure, later));
+        } else if (action.equals("status") && args.length == 1) {
+            status(to);
         } else {
             to.sendMessage("/chunkrefresh preview [radius] [x z | here] - scan the world and draw a map for each level. Changes nothing");
             to.sendMessage("The level says what stays outside the radius:");
@@ -172,9 +188,11 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             to.sendMessage("/chunkrefresh keep <radius> [x z] - always keep an area, by default around you");
             to.sendMessage("/chunkrefresh keep list - show those areas");
             to.sendMessage("/chunkrefresh unkeep <number> - take one off the list");
-            to.sendMessage("/chunkrefresh confirm <level> [unstable] [painted] - do it at the next restart. \"unstable\" also accepts an unfinished Paper version, \"painted\" also removes builds you painted over");
+            to.sendMessage("/chunkrefresh confirm <level> [unstable] [painted] [later] - restart the server and do it. \"later\" waits for the next restart, \"unstable\" also accepts an unfinished Paper version, \"painted\" also removes builds you painted over");
             to.sendMessage("/chunkrefresh cancel - call it off");
-            to.sendMessage("/chunkrefresh undo - go back to how the server was before the last update");
+            to.sendMessage("/chunkrefresh undo - go back to how the server was before the last update. Explains first, and asks you to confirm");
+            to.sendMessage("/chunkrefresh undo list - see all backups you can go back to");
+            to.sendMessage("/chunkrefresh status - see what is planned for the next restart, and how the last time went");
         }
     }
 
@@ -233,15 +251,20 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         text.add(DialogBody.plainMessage(Component.text(String.format(Locale.ROOT, "%,d chunks become new land", n[0]), NamedTextColor.RED)
             .append(Component.text(String.format(Locale.ROOT, ", %,d stay", n[1]), NamedTextColor.GREEN))));
         if (!over.isEmpty()) text.add(DialogBody.plainMessage(Component.text("WARNING: you painted over " + places(over) + ". Everything there will be removed!", NamedTextColor.YELLOW)));
-        text.add(DialogBody.plainMessage(Component.text("It happens at the next restart, after a backup of the whole server. Until then /chunkrefresh cancel calls it off.", NamedTextColor.GRAY)));
-        ActionButton yes = ActionButton.builder(Component.text(over.isEmpty() ? "Yes, choose " + level : "Yes, remove those too", over.isEmpty() ? NamedTextColor.GREEN : NamedTextColor.RED)).width(170)
+        boolean alone = SelfStart.possible(getDataPath());
+        text.add(DialogBody.plainMessage(Component.text("First comes a backup of the whole server. " + (alone ? "The server restarts by itself and is back in a few minutes." : "It happens at the next restart."), NamedTextColor.GRAY)));
+        java.util.function.BiFunction<String, Set<String>, ActionButton> yes = (label, agreed) -> ActionButton.builder(Component.text(label, over.isEmpty() ? NamedTextColor.GREEN : NamedTextColor.RED)).width(200)
             .action(DialogAction.customClick((answer, who) -> getServer().getScheduler().runTask(this, () -> {
                 if (!painting.marks().equals(marks) || decided != last) { player.sendMessage("The map changed in the meantime. Choose again."); return; }
                 reloadConfig();
-                background(player, () -> confirm(player, level, Set.of("painted")));
+                background(player, () -> confirm(player, level, agreed));
             }), ClickCallback.Options.builder().uses(1).build())).build();
-        ActionButton no = ActionButton.builder(Component.text("No, go back")).width(170).build();
-        player.showDialog(Dialog.create(b -> b.empty().base(DialogBase.builder(Component.text("Choose " + level + "?")).body(text).build()).type(DialogType.confirmation(yes, no))));
+        String all = over.isEmpty() ? "Yes" : "Yes, remove those too";
+        List<ActionButton> buttons = new java.util.ArrayList<>();
+        if (alone) buttons.add(yes.apply(all + ", restart now", Set.of("painted")));
+        buttons.add(yes.apply(all + ", at the next restart", Set.of("painted", "later")));
+        ActionButton no = ActionButton.builder(Component.text("No, go back")).width(200).build();
+        player.showDialog(Dialog.create(b -> b.empty().base(DialogBase.builder(Component.text("Choose " + level + "?")).body(text).build()).type(DialogType.multiAction(buttons, no, 1))));
     }
 
     private void drawPart(CommandSourceStack source, String[] args) {
@@ -481,14 +504,14 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
 
     /** @param agreed "unstable" for an unfinished Paper version, "painted" for removing builds that someone painted over */
     private void confirm(CommandSender to, String level, Set<String> agreed) throws IOException, InterruptedException {
+        if (countdown.running()) { to.sendMessage("The server is about to restart. To stop that: /chunkrefresh cancel"); return; }
+        if (alreadyPlanned(to)) return;
         Prepared p = prepared;
         if (p == null) {
-            to.sendMessage(Files.exists(Plan.file(getDataPath())) ? "An update is already confirmed. It happens at the next restart."
-                : "There is no preview to confirm. A preview is forgotten when the server restarts or the keep list changes. Run /chunkrefresh preview again.");
+            to.sendMessage("There is no preview to confirm. A preview is forgotten when the server restarts or the keep list changes. Run /chunkrefresh preview again.");
             return;
         }
         if (level == null && p.plans.size() == 1) level = p.plans.keySet().iterator().next();
-        if (Files.exists(Undo.file(getDataPath()))) { to.sendMessage("An undo is waiting for the next restart. Run /chunkrefresh cancel first."); return; }
         Plan plan = level == null ? null : p.plans.get(level);
         if (plan == null) {
             to.sendMessage((level == null ? "Which level?" : "The last preview has no level " + level + ".") + " Use: /chunkrefresh confirm " + String.join(" | ", p.plans.keySet()));
@@ -509,6 +532,12 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             to.sendMessage("Your preview is still there, so you can confirm again later without a new one, until the server restarts.");
             return;
         }
+        try {
+            PendingUpdate.checkSpace(Path.of("").toAbsolutePath(), plan.backups());
+        } catch (IOException e) {
+            to.sendMessage("Not confirmed: " + reason(e));
+            return;
+        }
         PaperBuild build = paper.build;
         if (needsConsent(paper) && !agreed.contains("unstable")) {
             to.sendMessage("Not confirmed. " + unfinished(build));
@@ -524,9 +553,7 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
             plan = new Plan(plan.world(), plan.centers(), plan.radius(), plan.rules(), marks, plan.backups(), "", "", "", "", "");
         }
         plan.save(Plan.file(getDataPath()));
-        forgetPreview();
-        to.sendMessage("Ready, with level " + level + ". Restart the server when it suits you. The next start makes the backup and removes the chunks"
-            + (build == null ? "." : ", then stops. Start it once more to run the new version."));
+        planned(to, "The update is planned, with level " + level + ".", SelfStart.possible(getDataPath()) && !agreed.contains("later"));
     }
 
     /** Shows the command that agrees to one more thing. */
@@ -540,33 +567,107 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         return getServer().getWorldContainer().toPath().resolve(getServer().getWorlds().getFirst().getName()).toAbsolutePath().normalize();
     }
 
-    private void undo(CommandSender to, Path world, boolean sure) throws IOException {
+    /**
+     * @param which a number in the list or a name, or null for the last update
+     * @param later whether to wait for the next restart, instead of restarting now
+     */
+    private void undo(CommandSender to, Path world, String which, boolean list, boolean sure, boolean later) throws IOException {
         Path server = Path.of("").toAbsolutePath(), finished = Undo.finishedUpdate(getDataPath());
-        if (!Files.exists(finished)) { to.sendMessage("There is no finished update to undo."); return; }
-        if (Files.exists(Plan.file(getDataPath()))) { to.sendMessage("Another update is waiting for the next restart. Run /chunkrefresh cancel first."); return; }
-        Plan done = Plan.load(finished);
-        Path backup = Path.of(done.finishedBackup());
-        if (!Files.isDirectory(backup)) { to.sendMessage("The backup from before the update is gone: " + backup); return; }
-        String version = Undo.versionOf(backup.resolve(server.relativize(world)));
+        boolean player = to instanceof Player, alone = SelfStart.possible(getDataPath());
+        if (!list && alreadyPlanned(to)) return;
+        Path backups = server.resolve(getConfig().getString("backup-folder", "update-backups")).normalize();
+        Path last = null;
+        if (Files.exists(finished)) {
+            Plan done = Plan.load(finished);
+            backups = done.backups();
+            last = Path.of(done.finishedBackup());
+        }
+        List<Backups.Backup> all = Backups.list(backups, server.relativize(world));
+        if (list) {
+            if (all.isEmpty()) { to.sendMessage("There are no backups to go back to in " + backups); return; }
+            to.sendMessage(PreviewReport.heading("Backups you can go back to"));
+            for (int i = 0; i < all.size(); i++) {
+                Component line = Component.text((i + 1) + ". " + all.get(i).describe() + " ");
+                to.sendMessage(!player ? line : line.append(PreviewReport.runButton("choose", "/chunkrefresh undo " + all.get(i).name(), "First explains what happens", NamedTextColor.AQUA)));
+            }
+            if (!player) to.sendMessage("To go back to number 1: /chunkrefresh undo 1. That first explains what happens.");
+            return;
+        }
+        Path wanted = last;
+        Backups.Backup chosen = which != null ? Backups.find(all, which) : last == null ? null : all.stream().filter(b -> b.folder().equals(wanted)).findFirst().orElse(null);
+        Component older = Component.text("Other backups: ", NamedTextColor.GRAY).append(player
+            ? PreviewReport.runButton("show the list", "/chunkrefresh undo list", "Shows the date and Minecraft version of each", NamedTextColor.AQUA) : Component.text("/chunkrefresh undo list"));
+        if (chosen == null) {
+            to.sendMessage(which != null ? "There is no backup " + which + "." : last == null ? "There is no last update to undo." : "The backup from before the last update is gone: " + last);
+            if (!all.isEmpty()) to.sendMessage(older);
+            return;
+        }
+        String version = chosen.version(), running = getServer().getMinecraftVersion();
         boolean bringsPaper;
         try {
-            bringsPaper = Files.isRegularFile(backup.resolve(runningJar(server)));
+            bringsPaper = Files.isRegularFile(chosen.folder().resolve(runningJar(server)));
         } catch (IOException e) {
             bringsPaper = false;   // started from somewhere else, such as by Docker
         }
+        boolean restarts = alone && (bringsPaper || version.equals(running));
         if (!sure) {
-            to.sendMessage("Undo puts the whole server back to backup " + backup.getFileName() + ", with Minecraft " + version + ".");
-            to.sendMessage("EVERYTHING SINCE THEN IS LOST, for all players: builds, items, explored land, in every world, and changes to other plugins.");
-            to.sendMessage("The present state is saved first, which takes " + PendingUpdate.gigabytes(PendingUpdate.folderSize(server, done.backups())) + " in " + done.backups());
-            if (!bringsPaper) to.sendMessage("The Paper version of this server is chosen outside the server folder. The undo only starts once you put Paper " + version + " back there.");
-            to.sendMessage("If you are sure: /chunkrefresh undo confirm");
+            to.sendMessage(PreviewReport.heading("Go back to an older backup?"));
+            to.sendMessage(line("Back to: ", "Minecraft " + version + ", as it was on " + chosen.when(), NamedTextColor.GREEN));
+            to.sendMessage(line("You lose: ", "everything players did since then" + chosen.ago() + ": builds, items and explored land, in all worlds", NamedTextColor.RED));
+            to.sendMessage(line("Safe: ", "a copy of how it is now is saved first (" + PendingUpdate.gigabytes(PendingUpdate.folderSize(server, backups)) + ")", NamedTextColor.WHITE));
+            if (which == null && version.equals(running) && all.stream().anyMatch(b -> !b.version().equals(running)))
+                to.sendMessage(Component.text("Note: you are on " + running + " already. This only undoes your last land refresh. To get an older Minecraft version, choose another backup.", NamedTextColor.YELLOW));
+            to.sendMessage(Component.text(!bringsPaper && !version.equals(running) ? "This server gets Paper from Docker or a panel, so you then have to choose " + version + " there yourself."
+                : restarts ? "The server restarts by itself and is back in a few minutes." : "You then have to restart the server, and start it once more when it stops.", NamedTextColor.GRAY));
+            String command = "/chunkrefresh undo " + chosen.name() + " confirm";
+            if (player) {
+                Component choose = Component.empty();
+                if (restarts) choose = choose.append(PreviewReport.runButton("Undo and restart now", command, "Warns all players and restarts after " + seconds() + " seconds", NamedTextColor.RED)).append(Component.text("  "));
+                to.sendMessage(choose.append(PreviewReport.runButton(restarts ? "Undo at the next restart" : "Yes, undo it", command + " later", "Nothing happens until you restart the server", NamedTextColor.GOLD)));
+            } else {
+                to.sendMessage("If you are sure: " + command + (restarts ? "   (restarts now; add \"later\" to wait for the next restart)" : ""));
+            }
+            to.sendMessage(Component.text("Nothing has happened yet. ", NamedTextColor.GRAY).append(older));
             return;
         }
-        new Undo(backup, world, version, bringsPaper, done.backups(), "").save(Undo.file(getDataPath()));
-        forgetPreview();
-        to.sendMessage("Ready. The undo happens at the next restart, before the world opens" + (bringsPaper
-            ? ". The server then stops. Start it once more to run Minecraft " + version + "." : ". Put Paper " + version + " back before you start the server again."));
-        to.sendMessage("Changed your mind? /chunkrefresh cancel");
+        try {
+            Undo.checkSpace(server, chosen.folder(), backups);
+        } catch (IOException e) {
+            to.sendMessage("Not planned: " + reason(e));
+            return;
+        }
+        new Undo(chosen.folder(), world, version, bringsPaper, backups, "").save(Undo.file(getDataPath()));
+        planned(to, "The undo is planned: back to Minecraft " + version + ".", restarts && !later);
+    }
+
+    private static Component line(String label, String text, net.kyori.adventure.text.format.TextColor color) {
+        return Component.text(label, NamedTextColor.GRAY).append(Component.text(text, color));
+    }
+
+    private int seconds() { return Math.clamp(getConfig().getInt("restart-countdown-seconds", 30), 5, 600); }
+
+    /** Says so if an update or undo waits already. */
+    private boolean alreadyPlanned(CommandSender to) {
+        List<Component> waiting = notices.waiting(to instanceof Player);
+        waiting.forEach(to::sendMessage);
+        return !waiting.isEmpty();
+    }
+
+    /** Restarts the server, or tells how to go on. */
+    private void planned(CommandSender to, String what, boolean restart) {
+        if (!restart) { notices.waiting(to instanceof Player).forEach(to::sendMessage); return; }
+        to.sendMessage(Component.text(what, NamedTextColor.GOLD));
+        to.sendMessage(Component.text("The server now restarts and does the rest by itself. You do not have to do anything. When you are back, you see here how it went."));
+        to.sendMessage(Component.text("Changed your mind? ", NamedTextColor.GRAY).append(Notices.cancel(to instanceof Player)));
+        getServer().getScheduler().runTask(this, () -> countdown.start(seconds()));
+    }
+
+    /** What is planned, and how the last update or undo went. */
+    private void status(CommandSender to) {
+        to.sendMessage(PreviewReport.heading("ChunkRefresh"));
+        to.sendMessage("This server runs Minecraft " + getServer().getMinecraftVersion() + ".");
+        if (!alreadyPlanned(to)) to.sendMessage("Nothing is planned for the next restart.");
+        notices.result().forEach(to::sendMessage);
     }
 
     private String userAgent() { return getConfig().getString("user-agent", "ChunkRefresh/1.0"); }
