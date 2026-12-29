@@ -25,6 +25,18 @@ final class PreviewMapTest {
         assertEquals(PreviewMap.Kind.REMOVED.color, image.getRGB(110 + 2 * size + 5, 34 + 50 * size + 5) & 0xffffff);
     }
 
+    @Test void chunksWithoutLandGetStripes() throws IOException {
+        PreviewMap map = new PreviewMap(new Terrain(1, name -> 0), "test");
+        map.add(0, 0, PreviewMap.Kind.REMOVED);
+        Path file = folder.resolve("map.png");
+        map.save(file);
+        BufferedImage image = ImageIO.read(file.toFile());
+        java.util.Set<Integer> colors = new java.util.HashSet<>();
+        for (int i = 1; i < 16; i++) colors.add(image.getRGB(110 + i, 34 + 5) & 0xffffff);
+        assertEquals(2, colors.size());
+        assertFalse(colors.contains(PreviewMap.Kind.REMOVED.color));
+    }
+
     @Test void hugeWorldsStaySmallAndKeepRareChunksVisible() throws IOException {
         PreviewMap map = new PreviewMap(null, "test");
         map.add(-1_800_000, -1_800_000, PreviewMap.Kind.NEAR);

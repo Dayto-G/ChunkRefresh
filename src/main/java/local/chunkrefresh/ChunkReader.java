@@ -58,6 +58,7 @@ final class ChunkReader implements AutoCloseable {
     private int seaFloorAt;
     private int lowestSection;
     private final int[] height = new int[256];
+    private final int[] seaFloor = new int[256];
     private final int[] times = new int[256];
 
     private static final class Word {
@@ -65,6 +66,7 @@ final class ChunkReader implements AutoCloseable {
         final boolean typical;
         final boolean portal;
         final boolean water;
+        final boolean air;
         int color = -1;
 
         Word(byte[] text) {
@@ -73,6 +75,7 @@ final class ChunkReader implements AutoCloseable {
             typical = PlacedBlocks.isTypical(s);
             portal = PlacedBlocks.isPortal(s);
             water = s.equals("minecraft:water");
+            air = s.equals("minecraft:air") || s.equals("minecraft:cave_air") || s.equals("minecraft:void_air");
         }
 
         String string() { return new String(text, StandardCharsets.ISO_8859_1); }
@@ -224,13 +227,13 @@ final class ChunkReader implements AutoCloseable {
         }
     }
 
-    /** Draws the last chunk read from above into the terrain, if it is far enough along to have a surface. */
+    /** Draws the last chunk read from above into the terrain, if it has any blocks. */
     void draw(int cx, int cz) {
-        if (terrain == null || surfaceAt == 0) return;
+        if (terrain == null || b == null) return;
         int step = terrain.blocksPerPixel(), size = 16 / step;
         byte[] tile = new byte[size * size];
         try {
-            for (int i = 0; i < 256; i++) height[i] = heightAt(surfaceAt, i);
+            if (!findHeights()) return;
             for (int pz = 0; pz < size; pz++)
                 for (int px = 0; px < size; px++) tile[pz * size + px] = pixel(px * step, pz * step, step);
         } catch (RuntimeException e) {
@@ -238,6 +241,42 @@ final class ChunkReader implements AutoCloseable {
         }
         terrain.put(cx, cz, tile);
     }
+
+    /**
+     * Finds the surface. The game saves it, but not for old chunks that a newer version has only loaded in part, as
+     * happens around new land after an update. Those have all their blocks, so then this looks at the blocks.
+     *
+     * @return false if there are no blocks
+     */
+    private boolean findHeights() {
+        int top = -1;
+        for (int s = 0; s < sections; s++) {
+            if (paletteAt[s] == 0) continue;
+            if (palettes[s] == null) palettes[s] = palette(paletteAt[s]);
+            for (Word w : palettes[s]) if (!w.air) { top = Math.max(top, (sectionY[s] - lowestSection) * 16 + 15); break; }
+        }
+        if (top < 0) return false;
+        for (int i = 0; i < 256; i++) {
+            int x = i & 15, z = i >> 4;
+            if (surfaceAt != 0) {
+                height[i] = heightAt(surfaceAt, i);
+            } else {
+                int y = top;
+                while (y >= 0 && isAir(block(x, y, z))) y--;
+                height[i] = y + 1;
+            }
+            if (seaFloorAt != 0) {
+                seaFloor[i] = heightAt(seaFloorAt, i);
+            } else {
+                int y = height[i] - 1;
+                for (Word w; y >= 0 && (w = block(x, y, z)) != null && w.water; ) y--;
+                seaFloor[i] = y + 1;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isAir(Word block) { return block == null || block.air; }
 
     /** The most common color in a square of blocks. A block that people build with goes first, or roads would vanish on large maps. */
     private byte pixel(int x0, int z0, int step) {
@@ -262,8 +301,8 @@ final class ChunkReader implements AutoCloseable {
             if (block.color < 0) block.color = terrain.number(block.string());
             if (block.color == 0) continue;
             int light;
-            if (block.water && seaFloorAt != 0) {
-                int depth = y + 1 - heightAt(seaFloorAt, z << 4 | x);
+            if (block.water) {
+                int depth = y + 1 - seaFloor[z << 4 | x];
                 light = depth < 4 ? Terrain.LIGHT : depth < 9 ? Terrain.NORMAL : Terrain.DARK;
             } else {   // slopes that face north are lighter, as on the game's maps
                 int rise = z > 0 ? height[z << 4 | x] - height[z - 1 << 4 | x] : height[16 | x] - height[x];

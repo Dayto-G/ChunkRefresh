@@ -37,6 +37,10 @@ final class PlacedBlocks {
     private static final int FEW = 4;
     /** Chests that also generate. Until someone opens those, they carry a loot table. */
     private static final Pattern CHEST = Pattern.compile("minecraft:(trapped_|.*copper_)?chest");
+    /** What counts as cover if the game did not save a height map. Not complete: when in doubt a block is in the open, and stays. */
+    private static final Pattern GROUND = Pattern.compile("minecraft:((smooth_|end_)?stone|(cobbled_)?deepslate|granite|diorite|andesite|tuff|calcite|(smooth_)?basalt"
+        + "|dirt|coarse_dirt|rooted_dirt|grass_block|podzol|mycelium|mud|clay|gravel|(red_)?sand|(red_)?sandstone|(.*_)?terracotta|.*_ore|snow_block|(.*_)?ice"
+        + "|moss_block|dripstone_block|water|lava|.*_log)");
     /** Structures deep underground. A road above one is not part of it, so their height counts too. */
     private static final Pattern UNDERGROUND = Pattern.compile(".*(mineshaft|stronghold|trial_chambers|ancient_city).*");
     /** Mineshaft supports reach below the saved box. */
@@ -73,6 +77,7 @@ final class PlacedBlocks {
         int few = 0;
         if (!(chunk.get("sections") instanceof List<?> sections)) return Found.NOTHING;
         List<Box> boxes = null;
+        int[] cover = null;
         boolean placed = false;   // keep looking, a portal matters more
         boolean dungeon = sections.stream().anyMatch(s -> palette(s).stream().anyMatch(b -> name(b).equals("minecraft:mossy_cobblestone")));
         for (Object s : sections) {
@@ -95,7 +100,10 @@ final class PlacedBlocks {
                 if (block.equals("minecraft:cobblestone") && (dungeon || y < COBBLESTONE_FROM_Y)) continue;
                 if (block.endsWith("chest") && CHEST.matcher(block).matches() && isGeneratedChest(chunk, sections, x, y, z)) continue;
                 boolean leftBehind = builds == Rules.Builds.CLEAR && LEFT_BEHIND.matcher(block).matches();
-                if (leftBehind && isCovered(chunk, x, y, z)) continue;
+                if (leftBehind) {
+                    if (cover == null) cover = cover(chunk, sections);
+                    if (cover[(z & 15) << 4 | x & 15] > y) continue;
+                }
                 if (boxes.stream().noneMatch(b -> b.has(x, y, z))) placed = !leftBehind || ++few >= FEW;
             }
         }
@@ -120,13 +128,31 @@ final class PlacedBlocks {
         return f.readInt();
     }
 
-    /** Whether something other than leaves is above this block, going by the height map that the game saves. */
-    private static boolean isCovered(Map<String, Object> chunk, int x, int y, int z) {
-        if (!(chunk.get("Heightmaps") instanceof Map<?, ?> maps && maps.get("MOTION_BLOCKING_NO_LEAVES") instanceof long[] heights
-            && heights.length == 37 && chunk.get("yPos") instanceof Number lowest)) return false;   // cannot tell
-        int i = (z & 15) << 4 | x & 15;
-        int top = lowest.intValue() * 16 + (int) (heights[i / 7] >>> i % 7 * 9 & 511) - 1;
-        return top > y;
+    /**
+     * The highest block other than leaves in each column, by the height map that the game saves. Old chunks that a newer
+     * version has only loaded in part lack that map, so then this looks at the blocks.
+     */
+    static int[] cover(Map<String, Object> chunk, List<?> sections) {
+        int[] top = new int[256];
+        if (chunk.get("Heightmaps") instanceof Map<?, ?> maps && maps.get("MOTION_BLOCKING_NO_LEAVES") instanceof long[] heights
+            && heights.length == 37 && chunk.get("yPos") instanceof Number lowest) {
+            for (int i = 0; i < 256; i++) top[i] = lowest.intValue() * 16 + (int) (heights[i / 7] >>> i % 7 * 9 & 511) - 1;
+            return top;
+        }
+        java.util.Arrays.fill(top, Integer.MIN_VALUE);
+        for (Object s : sections) {
+            List<?> palette = palette(s);
+            boolean[] ground = new boolean[palette.size()];
+            boolean any = false;
+            for (int i = 0; i < ground.length; i++) any |= ground[i] = GROUND.matcher(name(palette.get(i))).matches();
+            if (!any) continue;
+            Map<?, ?> section = (Map<?, ?>) s;
+            int bottom = ((Number) section.get("Y")).intValue() * 16;
+            long[] data = ((Map<?, ?>) section.get("block_states")).get("data") instanceof long[] d ? d : null;
+            for (int i = 0; i < 4096; i++)
+                if (ground[data == null ? 0 : paletteIndex(data, ground.length, i)]) top[i & 255] = Math.max(top[i & 255], bottom + (i >> 8));
+        }
+        return top;
     }
 
     /** An unopened chest with loot, or a dungeon chest: dungeons are not saved as structures, but have a cobblestone floor. */

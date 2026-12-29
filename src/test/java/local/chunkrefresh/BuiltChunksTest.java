@@ -80,6 +80,21 @@ final class BuiltChunksTest {
         assertEquals(PlacedBlocks.Found.PLACED, clear("minecraft:red_bed", 1, 200));
     }
 
+    @Test void cavesAreRecognisedWithoutSavedHeights() {
+        assertEquals(PlacedBlocks.Found.NOTHING, torchesUnder("minecraft:stone"));
+        assertEquals(PlacedBlocks.Found.PLACED, torchesUnder("minecraft:oak_leaves"));
+        assertEquals(PlacedBlocks.Found.PLACED, torchesUnder("minecraft:air"));
+    }
+
+    /** Four torches at y 65 with a layer of the given block at y 70, in a chunk without height map. */
+    private PlacedBlocks.Found torchesUnder(String roof) {
+        long[] data = new long[256];
+        data[16] = 0x1111;
+        for (int i = 6 * 16; i < 7 * 16; i++) data[i] = 0x2222222222222222L;
+        return new PlacedBlocks(folder).inChunk(Map.of("yPos", -4, "Heightmaps", Map.of(), "sections", List.of(Map.of("Y", (byte) 4,
+            "block_states", Map.of("palette", List.of("minecraft:air", "minecraft:torch", roof), "data", data)))), 0, 0, true, Rules.Builds.CLEAR);
+    }
+
     @Test void changedNumbersFromOldConfigsStayInUse() {
         Rules changed = new Rules(30, 1, Rules.Builds.CLEAR, 1, Rules.Entities.ALL);
         assertEquals(Rules.of("balanced"), new Rules(5, 3, Rules.Builds.CLEAR, 1, Rules.Entities.ALL).fromOldConfig());

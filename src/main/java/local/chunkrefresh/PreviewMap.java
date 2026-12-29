@@ -34,6 +34,8 @@ final class PreviewMap {
     private static final Kind[] KINDS = Kind.values();
     /** Added to a kind for the line around chunks that stay. */
     private static final int EDGE = 32;
+    /** Added to a kind for chunks without any land to show. They get stripes, so that they do not look like a color over the land. */
+    private static final int EMPTY = 16;
     private static final int BACKGROUND = KINDS.length, GRID = BACKGROUND + 1, TEXT = BACKGROUND + 2;
     private static final int MOST_PIXELS = 4000;
     private static final int LEFT = 110, TOP = 34, LINE = 22;
@@ -81,21 +83,24 @@ final class PreviewMap {
         zoom = Math.clamp(Math.max(mapWidth, mapHeight) / 1400, 1, 3);
         int left = LEFT * zoom, top = TOP * zoom, line = LINE * zoom;
         width = Math.max(left + mapWidth + 20, 560 * zoom);
-        height = top + mapHeight + 20 * zoom + line * (Kind.values().length + 2);
+        height = top + mapHeight + 20 * zoom + line * (Kind.values().length + 3);
         pixels = new byte[width * height];
         ground = new byte[width * height];
         java.util.Arrays.fill(pixels, (byte) BACKGROUND);
 
         int[] counts = new int[Kind.values().length];
+        boolean anyEmpty = false;
         for (var e : chunks.entrySet()) {
             Kind kind = e.getValue();
             counts[kind.ordinal()]++;
             int cx = (int) (e.getKey() >> 32), cz = (int) (long) e.getKey();
             int px = left + ((int) (e.getKey() >> 32) - x0) / shrink * size, py = top + ((int) (long) e.getKey() - z0) / shrink * size;
             // Where chunks share a pixel, show the rarer kinds.
-            if (shrink == 1 || pixels[py * width + px] == BACKGROUND || pixels[py * width + px] < kind.ordinal()) {
-                fill(px, py, size, size, kind.ordinal());
+            if (shrink == 1 || pixels[py * width + px] == BACKGROUND || (pixels[py * width + px] & EMPTY - 1) < kind.ordinal()) {
                 byte[] tile = terrain == null ? null : terrain.tile(cx, cz);
+                boolean empty = terrain != null && tile == null;
+                anyEmpty |= empty;
+                fill(px, py, size, size, kind.ordinal() + (empty ? EMPTY : 0));
                 for (int row = 0; row < size; row++)
                     if (tile != null) System.arraycopy(tile, row * size, ground, (py + row) * width + px, size);
                     else java.util.Arrays.fill(ground, (py + row) * width + px, (py + row) * width + px + size, (byte) 0);
@@ -130,6 +135,11 @@ final class PreviewMap {
             if (counts[k.ordinal()] == 0) continue;
             fill(10 * zoom, y, 14 * zoom, 14 * zoom, k.ordinal());
             text(k.label + ": " + counts[k.ordinal()], 32 * zoom, y);
+            y += line;
+        }
+        if (anyEmpty) {
+            fill(10 * zoom, y, 14 * zoom, 14 * zoom, Kind.REMOVED.ordinal() + EMPTY);
+            text("STRIPES: NO LAND THERE YET", 32 * zoom, y);
             y += line;
         }
         height = y;   // drop the unused legend lines
@@ -167,7 +177,7 @@ final class PreviewMap {
                 byte[] row = new byte[1 + width * 3];
                 for (int y = 0; y < height; y++) {
                     for (int x = 0; x < width; x++) {
-                        int rgb = color(pixels[y * width + x], ground[y * width + x]);
+                        int rgb = color(pixels[y * width + x], ground[y * width + x], (x + y) / (4 * zoom) % 2 == 0);
                         row[1 + x * 3] = (byte) (rgb >> 16);
                         row[2 + x * 3] = (byte) (rgb >> 8);
                         row[3 + x * 3] = (byte) rgb;
@@ -182,11 +192,12 @@ final class PreviewMap {
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
     }
 
-    private int color(int pixel, byte below) {
+    private int color(int pixel, byte below, boolean stripe) {
         if (pixel == BACKGROUND) return 0x1b1e23;
         if (pixel == GRID) return 0x4b515b;
         if (pixel == TEXT) return 0xe8eaed;
         if (pixel >= EDGE) return KINDS[pixel - EDGE].color;
+        if (pixel >= EMPTY) return mix(0x1b1e23, KINDS[pixel - EMPTY].color, stripe ? 45 : 15);
         Kind kind = KINDS[pixel];
         if ((below & 0xff) < 4) return kind.color;
         int land = terrain.rgb(below);

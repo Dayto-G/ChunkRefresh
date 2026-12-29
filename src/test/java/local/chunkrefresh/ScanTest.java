@@ -60,7 +60,12 @@ final class ScanTest {
     }
 
     /** One chunk of stone up to y 63, with a rail on one block and a hole that is one block deep. */
-    @Test void drawsWhatIsOnTop() throws IOException {
+    @Test void drawsWhatIsOnTop() throws IOException { drawsWhatIsOnTop(true); }
+
+    /** Old chunks that a newer version has only loaded in part have blocks but no heights. */
+    @Test void findsTheSurfaceWithoutSavedHeights() throws IOException { drawsWhatIsOnTop(false); }
+
+    private void drawsWhatIsOnTop(boolean savedHeights) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream o = new DataOutputStream(bytes);
         o.writeByte(10); o.writeUTF("");
@@ -81,7 +86,7 @@ final class ScanTest {
         long[] heights = new long[37];
         for (int i = 0; i < 256; i++) heights[i / 7] |= (long) (i == 2 * 16 + 5 ? 129 : i == 8 * 16 + 8 ? 127 : 128) << i % 7 * 9;
         o.writeByte(10); o.writeUTF("Heightmaps");
-        o.writeByte(12); o.writeUTF("WORLD_SURFACE"); o.writeInt(37);
+        o.writeByte(12); o.writeUTF(savedHeights ? "WORLD_SURFACE" : "WORLD_SURFACE_WG"); o.writeInt(37);
         for (long h : heights) o.writeLong(h);
         o.writeByte(0); o.writeByte(0);
 
@@ -102,7 +107,7 @@ final class ScanTest {
             assertEquals(size * size, tile.length);
             assertEquals(rail, (tile[2 / step * size + 5 / step] & 0xff) >> 2, "a rail shows at " + step);
             assertEquals(step == 16 ? rail : stone, (tile[size * size - 1] & 0xff) >> 2);
-            if (step == 1) {
+            if (step == 1 && savedHeights) {   // the blocks have no hole
                 assertEquals(stone << 2 | Terrain.DARK, tile[8 * 16 + 8]);
                 assertEquals(stone << 2 | Terrain.LIGHT, tile[9 * 16 + 8]);
                 assertEquals(stone << 2 | Terrain.NORMAL, tile[12 * 16 + 8]);

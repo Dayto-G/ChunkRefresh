@@ -150,7 +150,7 @@ Each preview saves `preview-careful.png`, `preview-balanced.png` and `preview-fr
 
 - **Red**: removed and generated again.
 - **Normal colors**: stays. The color of the outline tells why, and the list below the map explains the colors.
-- **Plain red without terrain**: chunks that the game had only started to generate.
+- **Dark stripes**: there is no land there yet. The game had only started on those chunks, as it does around the edge of explored land.
 
 ![Example of a preview map](docs/preview-map.png)
 

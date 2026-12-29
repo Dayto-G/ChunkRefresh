@@ -1,7 +1,7 @@
-Fixes confirming when the new Paper version is not stable yet, and makes the preview easier to read.
+Fixes maps with large areas in one solid color after an update.
 
-- **Fixed:** if the new Paper version was not stable yet, the preview made its maps, but `/chunkrefresh confirm` then said "Run /chunkrefresh preview first". Now both tell you the real reason, and the preview is remembered until the server restarts or the keep list changes.
-- **New:** you can accept an unfinished Paper version in the command, without editing `config.yml`: `/chunkrefresh confirm balanced unstable`. It counts for that one update. Waiting for the stable version is safer.
-- **The preview has a clear layout in the chat**, with colors per level. Point at a level to see why chunks stay. Click a choice to put its command in your chat; nothing happens until you send it.
+- **Fixed:** after an update to 26.4.1, a new preview showed parts of the land you kept as solid blue, yellow, green or red, with nothing visible under it. The map now shows your land there too.
+- **Fixed:** in those same places, torches left in caves counted as builds, so balanced kept more old land than it should. Nothing you built was at risk.
+- **New:** places where no land exists yet, such as the border around explored land, now have dark stripes instead of solid red.
 
 To update, stop the server, replace the JAR in `plugins/` and start it again. Needs Paper 26.3 or newer, Java 25, and Linux.
