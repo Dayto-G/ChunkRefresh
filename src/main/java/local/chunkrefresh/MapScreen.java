@@ -2,7 +2,9 @@ package local.chunkrefresh;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,6 +48,8 @@ final class MapScreen {
     /** Finer terrain for the part in view, if it has been read. */
     private Terrain detail;
     private final Map<String, long[]> counts = new HashMap<>();
+    /** The chunk where the brush was last, {x, z}, or null if it is not painting. */
+    private int[] brushWas;
 
     MapScreen(Scan scan, String level, int x, int z) {
         centerX = playerX = x;
@@ -58,6 +62,7 @@ final class MapScreen {
     void show(Scan now, String wanted) {
         scan = now;
         detail = null;
+        brushWas = null;
         counts.clear();
         level = scan.levels.containsKey(wanted) ? wanted : scan.levels.keySet().iterator().next();
         buttons.clear();
@@ -119,7 +124,7 @@ final class MapScreen {
 
     static boolean onMap(int x, int y) { return x >= 0 && x < MAP && y >= 0 && y < HEIGHT; }
 
-    void center(int x, int z) { centerX = x; centerZ = z; }
+    void center(int x, int z) { centerX = x; centerZ = z; brushWas = null; }
 
     /** Zooms and keeps the place under the given pixel where it is. */
     boolean zoom(boolean in, int px, int py) {
@@ -150,10 +155,29 @@ final class MapScreen {
 
     /** The chunks under the brush, whether saved or not. */
     List<Long> brushAt(int px, int py) {
-        int cx = blockX(px) >> 4, cz = blockZ(py) >> 4, r = brush() / 2;
         List<Long> out = new ArrayList<>();
+        brush(blockX(px) >> 4, blockZ(py) >> 4, out);
+        return out;
+    }
+
+    private void brush(int cx, int cz, Collection<Long> out) {
+        int r = brush() / 2;
         for (int dx = -r; dx <= r; dx++)
             for (int dz = -r; dz <= r; dz++) if (dx * dx + dz * dz <= r * r + r) out.add(Chunks.key(cx + dx, cz + dz));
+    }
+
+    /**
+     * The chunks that the brush passes on its way to a pixel, without gaps, however far the crosshair moved.
+     *
+     * @param goOn whether the brush was already painting; otherwise it starts here
+     */
+    Set<Long> brushTo(int px, int py, boolean goOn) {
+        int cx = blockX(px) >> 4, cz = blockZ(py) >> 4;
+        int[] from = goOn && brushWas != null ? brushWas : new int[] {cx, cz};
+        brushWas = new int[] {cx, cz};
+        int steps = Math.max(1, Math.max(Math.abs(cx - from[0]), Math.abs(cz - from[1])));
+        Set<Long> out = new HashSet<>();
+        for (int i = 0; i <= steps; i++) brush(from[0] + Math.round((cx - from[0]) * i / (float) steps), from[1] + Math.round((cz - from[1]) * i / (float) steps), out);
         return out;
     }
 

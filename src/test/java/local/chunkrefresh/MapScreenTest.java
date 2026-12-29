@@ -87,6 +87,27 @@ final class MapScreenTest {
         }
     }
 
+    @Test void strokesHaveNoGapsAndDoNotJump() {
+        MapScreen s = screen();
+        while (s.zoom(false, 192, 192)) { }
+        for (int i = 0; i < 7; i++) {
+            s.resize(-9);   // one chunk
+            assertEquals(1, s.brushTo(20, 30, true).size(), "nothing to go on from");
+            Set<Long> line = s.brushTo(310, 200, true);
+            assertTrue(line.containsAll(s.brushAt(20, 30)) && line.containsAll(s.brushAt(310, 200)));
+            for (long k : line) {
+                long beside = line.stream().filter(o -> o != k && Math.abs((o >> 32) - (k >> 32)) <= 1 && Math.abs((int) (long) o - (int) k) <= 1).count();
+                assertTrue(line.size() == 1 || beside >= 1, "gap at zoom " + s.blocksPerPixel());
+            }
+            assertEquals((s.blockX(310) >> 4) - (s.blockX(20) >> 4) + 1, line.size());
+            assertEquals(1, s.brushTo(20, 30, false).size(), "a new stroke");
+            s.zoom(true, 192, 192);
+        }
+        s.brushTo(20, 30, false);
+        s.center(5000, 5000);
+        assertEquals(1, s.brushTo(310, 200, true).size(), "no line across the map after moving it");
+    }
+
     @Test void countsFollowThePaint() {
         MapScreen s = screen();
         long[] before = s.counts();

@@ -96,7 +96,8 @@ public final class ChunkRefresh extends JavaPlugin implements BasicCommand {
         if (args.length == 2 && args[0].equalsIgnoreCase("undo")) return List.of("confirm");
         if (args.length == 2 && args[0].equalsIgnoreCase("confirm")) {
             Prepared p = prepared;
-            return p == null ? Rules.LEVELS : List.copyOf(p.plans.keySet());
+            String last = args[1].toLowerCase(Locale.ROOT);
+            return (p == null ? Rules.LEVELS : p.plans.keySet()).stream().filter(l -> l.startsWith(last)).toList();
         }
         if (args.length > 2 && args[0].equalsIgnoreCase("confirm")) return List.of("unstable", "painted");
         if (args.length == 2 && args[0].equalsIgnoreCase("map")) return List.of("picture", "close");

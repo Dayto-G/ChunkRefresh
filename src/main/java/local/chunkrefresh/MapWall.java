@@ -8,7 +8,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -72,6 +71,8 @@ final class MapWall implements Listener {
     /** While a player holds the right button, clicks come every 4 ticks. */
     private static final int SAME_HOLD = 7;
     private static final double FURTHEST = 8;
+    /** Maps with this center are ours. It is outside the world, so no player can make one. */
+    private static final int OWN_CENTER = 1_234_567_890;
 
     private final ChunkRefresh plugin;
     private final Host host;
@@ -80,6 +81,8 @@ final class MapWall implements Listener {
     private List<MapView> views;
     private int tick;
     private boolean unsaved;
+    /** Whose brush made the last stroke, as long as that can go on. */
+    private Wall painter;
 
     MapWall(ChunkRefresh plugin, Host host) {
         this.plugin = plugin;
@@ -129,7 +132,8 @@ final class MapWall implements Listener {
         /** The chunk under the brush when it was last drawn. */
         long drawnAt = Long.MIN_VALUE;
         int lastRight = -100;
-        int[] lastPaint;
+        /** Whether the next paint starts at the crosshair, even if the button stayed down. */
+        boolean releasedBrush = true;
         String hint = "";
         int hintUntil;
         int reading;
@@ -228,7 +232,12 @@ final class MapWall implements Listener {
         List<MapView> out = new ArrayList<>();
         for (int i = 0; i < TILES; i++) {
             MapView view = i < ids.size() ? plugin.getServer().getMap(ids.get(i)) : null;
-            if (view == null) view = plugin.getServer().createMap(plugin.getServer().getWorlds().getFirst());
+            // After an undo or in a new world, the same number can belong to a map that a player made.
+            if (view == null || view.getCenterX() != OWN_CENTER || view.getCenterZ() != OWN_CENTER) {
+                view = plugin.getServer().createMap(plugin.getServer().getWorlds().getFirst());
+                view.setCenterX(OWN_CENTER);
+                view.setCenterZ(OWN_CENTER);
+            }
             List.copyOf(view.getRenderers()).forEach(view::removeRenderer);
             view.setTrackingPosition(false);
             int tile = i;
@@ -403,6 +412,8 @@ final class MapWall implements Listener {
     private void click(Wall wall, int[] at) {
         MapScreen screen = wall.screen;
         Player player = wall.player;
+        painter = null;   // what is painted from here on is a new stroke, also if the button stays down
+        wall.releasedBrush = true;
         if (MapScreen.onMap(at[0], at[1])) {
             screen.center(screen.blockX(at[0]), screen.blockZ(at[1]));
             redraw(wall, true);
@@ -444,14 +455,10 @@ final class MapWall implements Listener {
     private void paint(Wall wall, int[] at, boolean held) {
         if (!host.canConfirm()) { hint(wall, "This preview is no longer valid. Run /chunkrefresh preview again to paint"); return; }
         MapScreen screen = wall.screen;
-        // Between two clicks the crosshair can move far, so fill in the line between them.
-        int[] from = held && wall.lastPaint != null ? wall.lastPaint : at;
-        int steps = Math.max(1, Math.max(Math.abs(at[0] - from[0]), Math.abs(at[1] - from[1])) / 4);
-        Set<Long> chunks = new LinkedHashSet<>();
-        for (int i = 0; i <= steps; i++) chunks.addAll(screen.brushAt(from[0] + (at[0] - from[0]) * i / steps, from[1] + (at[1] - from[1]) * i / steps));
+        boolean goOn = held && !wall.releasedBrush, all = wall.player.isSneaking();
+        wall.releasedBrush = false;
+        Set<Long> chunks = screen.brushTo(at[0], at[1], goOn);
         chunks.removeIf(k -> !screen.saved(k));
-        boolean stroke = !held || wall.lastPaint == null, all = wall.player.isSneaking();
-        wall.lastPaint = at;
         Painting.Mark mark = switch (screen.tool()) {
             case KEEP -> Painting.Mark.KEEP;
             case RENEW -> all ? Painting.Mark.RENEW_ALL : Painting.Mark.RENEW;
@@ -461,8 +468,10 @@ final class MapWall implements Listener {
             Selection s = screen.selection();
             if (chunks.removeIf(k -> s.guarded((int) (k >> 32), (int) (long) k))) hint(wall, "Skipped builds and protected land. Hold Shift to renew those too");
         }
-        if (host.painting().paint(chunks, mark, stroke)) painted();
-        else if (stroke) wall.lastPaint = null;   // the first change still has to start a stroke of its own
+        if (!goOn && painter == wall) painter = null;
+        if (!host.painting().paint(chunks, mark, painter != wall)) return;   // the first change still has to start a stroke of its own
+        painter = wall;
+        painted();
     }
 
     private void hint(Wall wall, String text) {

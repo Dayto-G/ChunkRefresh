@@ -90,6 +90,56 @@ final class ChunksTest {
         assertEquals(PendingUpdate.Result.NOTHING_PENDING, PendingUpdate.run(server, data, m -> { }));
     }
 
+    /** A base stays for its play time already, but the renew brush must know that it is a base. */
+    @Test void theRenewBrushKnowsBasesWherePlayersSpentLong() throws IOException {
+        for (String level : Rules.LEVELS) {
+            if (Rules.of(level).minutes() == 0) continue;
+            for (String block : new String[] {"minecraft:oak_planks", "minecraft:nether_portal", "minecraft:stone"}) {
+                ByteArrayOutputStream b = new ByteArrayOutputStream();
+                DataOutputStream o = new DataOutputStream(b);
+                o.writeByte(10); o.writeUTF("");
+                o.writeByte(4); o.writeUTF("InhabitedTime"); o.writeLong(20 * 60 * 600);
+                o.writeByte(9); o.writeUTF("sections"); o.writeByte(10); o.writeInt(1);
+                o.writeByte(1); o.writeUTF("Y"); o.writeByte(4);
+                o.writeByte(10); o.writeUTF("block_states");
+                o.writeByte(9); o.writeUTF("palette"); o.writeByte(8); o.writeInt(1); o.writeUTF(block);
+                o.writeByte(0); o.writeByte(0); o.writeByte(0);
+                try (RandomAccessFile f = new RandomAccessFile(overworld.resolve("region/r.0.0.mca").toFile(), "rw")) {
+                    f.seek((2 + 20) * 4096L);
+                    f.writeInt(b.size() + 1);
+                    f.writeByte(3);
+                    f.write(b.toByteArray());
+                }
+                Selection.Found found = Chunks.findProtected(Chunks.findOverworld(world), world, ORIGIN, 48, java.util.List.of(Rules.of(level)), 1, null, p -> { }, m -> { }).getFirst();
+                Selection painted = new Selection(ORIGIN, 48, found, java.util.Map.of(Chunks.key(20, 0), Painting.Mark.RENEW));
+                assertEquals(PreviewMap.Kind.PLAYED, painted.byLevel(20, 0), level);
+                assertEquals(block.endsWith("stone") ? PreviewMap.Kind.ERASED : PreviewMap.Kind.PLAYED, painted.kind(20, 0), level + " " + block);
+            }
+        }
+    }
+
+    @Test void interruptedBackupsDoNotPileUp() throws IOException {
+        Path backups = server.resolve("update-backups");
+        Files.createDirectories(backups.resolve("20260101-000000-incomplete/world"));
+        Files.writeString(backups.resolve("20260101-000000-incomplete/world/a"), "half");
+        Files.createDirectories(backups.resolve("20260102-000000"));
+        Files.createDirectories(backups.resolve("mine-incomplete"));
+        Path done = PendingUpdate.backUp(server, backups, "", Set.of(), m -> { });
+        try (var all = Files.list(backups)) {
+            assertEquals(Set.of("20260102-000000", "mine-incomplete", done.getFileName().toString()), all.map(p -> p.getFileName().toString()).collect(java.util.stream.Collectors.toSet()));
+        }
+    }
+
+    @Test void aStopAfterTheBackupDoesNotClaimThatNothingChanged() throws IOException {
+        Path data = server.resolve("plugins/ChunkRefresh");
+        Files.createDirectories(data);
+        Files.writeString(data.resolve("new.jar"), "new");
+        plan("00").withBackup(server.resolve("update-backups/x")).save(Plan.file(data));
+        java.util.List<String> log = new java.util.ArrayList<>();
+        assertEquals(PendingUpdate.Result.SKIPPED_UNCHANGED, PendingUpdate.run(server, data, log::add));
+        assertTrue(log.getFirst().contains("may already have removed chunks"), log.getFirst());
+    }
+
     @Test void damagedDownloadChangesNothing() throws IOException {
         Path data = server.resolve("plugins/ChunkRefresh");
         Files.createDirectories(data);

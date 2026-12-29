@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** Carries out a confirmed plan. Runs at server start, before any world is loaded. */
 final class PendingUpdate {
@@ -32,13 +34,14 @@ final class PendingUpdate {
 
     /** Most disks finish sooner with a few files at a time. */
     static final int COPY_THREADS = 4;
+    private static final Pattern UNFINISHED = Pattern.compile("\\d{8}-\\d{6}(-before-undo)?-incomplete");
 
     private PendingUpdate() {}
 
     static Result run(Path server, Path dataFolder, Consumer<String> log) {
         Path file = Plan.file(dataFolder);
         if (!Files.exists(file)) return Result.NOTHING_PENDING;
-        Plan plan;
+        Plan plan = null;
         try {
             plan = Plan.load(file);
             checkUnused(plan.world());
@@ -50,7 +53,8 @@ final class PendingUpdate {
                 plan.save(file);
             }
         } catch (IOException | RuntimeException e) {
-            log.accept("UPDATE CANCELLED, nothing was changed: " + e);
+            log.accept(plan == null || plan.finishedBackup().isEmpty() ? "UPDATE CANCELLED, nothing was changed: " + e
+                : "UPDATE STOPPED: " + e + ". An earlier start may already have removed chunks. Backup of the server before the update: " + plan.finishedBackup());
             try {
                 Files.move(file, file.resolveSibling("cancelled.properties"), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e2) {
@@ -102,6 +106,7 @@ final class PendingUpdate {
      */
     static Path backUp(Path server, Path backups, String suffix, Set<Path> leaveOut, Consumer<String> log) throws IOException {
         Files.createDirectories(backups);
+        deleteUnfinished(backups);
         long size = folderSize(server, backups);
         if (Files.getFileStore(backups).getUsableSpace() < size * 1.1)
             throw new IOException("not enough free disk space for a backup of " + gigabytes(size));
@@ -119,12 +124,36 @@ final class PendingUpdate {
                 return FileVisitResult.CONTINUE;
             }
         });
-        Chunks.runAll(files.stream().<Callable<Path>>map(f -> () ->
-            Files.copy(f, partial.resolve(server.relativize(f)), StandardCopyOption.COPY_ATTRIBUTES)).toList(), COPY_THREADS, p -> { });
+        try {
+            Chunks.runAll(files.stream().<Callable<Path>>map(f -> () ->
+                Files.copy(f, partial.resolve(server.relativize(f)), StandardCopyOption.COPY_ATTRIBUTES)).toList(), COPY_THREADS, p -> { });
+        } catch (IOException e) {
+            deleteUnfinished(backups);
+            throw e;
+        }
         Path done = backups.resolve(name);
         Files.move(partial, done);
         log.accept("Backup finished: " + done);
         return done;
+    }
+
+    /** Removes what is left of backups that were interrupted. They are as large as the server and of no use. What cannot be deleted stays. */
+    private static void deleteUnfinished(Path backups) {
+        List<Path> left;
+        try (Stream<Path> all = Files.list(backups)) { left = all.filter(p -> UNFINISHED.matcher(p.getFileName().toString()).matches()).toList(); }
+        catch (IOException e) { return; }
+        for (Path folder : left) try {
+            Files.walkFileTree(folder, new SimpleFileVisitor<>() {
+                @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException { Files.delete(f); return FileVisitResult.CONTINUE; }
+                @Override public FileVisitResult postVisitDirectory(Path d, IOException e) throws IOException {
+                    if (e != null) throw e;
+                    Files.delete(d);
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            // The next backup tries again.
+        }
     }
 
     static long folderSize(Path server, Path skip) throws IOException {

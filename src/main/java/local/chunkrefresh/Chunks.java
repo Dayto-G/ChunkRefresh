@@ -82,6 +82,8 @@ final class Chunks {
         final Map<Kind, Set<Long>> found = new EnumMap<>(Kind.class);
         /** Chunks with so few placed blocks that it depends on the chunks around them. */
         final Set<Long> few = ConcurrentHashMap.newKeySet();
+        /** Chunks that stay for their play time and also hold placed blocks. That does not change what stays, only what the renew brush may take. */
+        final Set<Long> playedAndBuilt = ConcurrentHashMap.newKeySet();
 
         Seeds(Rules rules) {
             this.rules = rules;
@@ -99,7 +101,7 @@ final class Chunks {
             Map<Long, Kind> all = new HashMap<>();
             found.forEach((kind, chunks) -> chunks.forEach(k -> all.putIfAbsent(k, kind)));
             found.forEach((kind, chunks) -> addWithBuffer(all, chunks, kind, kind == Kind.BUILT ? rules.placedBuffer() : rules.buffer()));
-            Set<Long> owned = new HashSet<>();
+            Set<Long> owned = new HashSet<>(playedAndBuilt);
             found.forEach((kind, chunks) -> { if (kind != Kind.PLAYED) owned.addAll(chunks); });
             return new Selection.Found(all, owned, found.get(Kind.PLAYER));
         }
@@ -174,14 +176,16 @@ final class Chunks {
                     PlacedBlocks.Found[] blocks = new PlacedBlocks.Found[Rules.Builds.values().length];   // levels often share the answer
                     for (Seeds s : all) {
                         Rules.Builds builds = s.rules.builds();
-                        if (t != null && t.longValue() >= s.minTicks) {
-                            s.add(Kind.PLAYED, cx, cz);
-                            continue;
-                        }
+                        boolean played = t != null && t.longValue() >= s.minTicks;
+                        if (played) s.add(Kind.PLAYED, cx, cz);
                         boolean blocksCount = visited && (builds == Rules.Builds.CLEAR || builds == Rules.Builds.ALL);
                         if (builds == Rules.Builds.NONE || !reader.sawPortal() && !(blocksCount && reader.sawTypicalBlock())) continue;
                         if (chunk == null) chunk = reader.tags((int) c[0], file.getParent(), cx, cz, PlacedBlocks.TAGS);
                         if (blocks[builds.ordinal()] == null) blocks[builds.ordinal()] = placed.inChunk(chunk, cx, cz, visited, builds);
+                        if (played) {
+                            if (blocks[builds.ordinal()] != PlacedBlocks.Found.NOTHING) s.playedAndBuilt.add(key(cx, cz));
+                            continue;
+                        }
                         switch (blocks[builds.ordinal()]) {
                             case PORTAL -> s.add(Kind.PORTAL, cx, cz);
                             case PLACED -> s.add(Kind.BUILT, cx, cz);
