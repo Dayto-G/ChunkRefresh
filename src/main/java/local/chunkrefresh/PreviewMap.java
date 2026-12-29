@@ -22,7 +22,9 @@ import java.util.zip.DeflaterOutputStream;
 final class PreviewMap {
     enum Kind {
         REMOVED("REMOVED AND GENERATED AGAIN", 0xd9483b), NEAR("KEPT: IN THE RADIUS", 0x2e8b57), LISTED("KEPT: YOUR KEEP LIST", 0xf2f2f2),
-        PLAYED("KEPT: PLAY TIME", 0x4a9dff), BUILT("KEPT: PLACED BLOCKS", 0xffd23f), PORTAL("KEPT: PORTAL", 0xa64dff),
+        PLAYED("KEPT: PLAY TIME", 0x4a9dff), BUILT("KEPT: PLACED BLOCKS", 0xffd23f),
+        /** One name for caves, stairways and structures, so that the map does not tell more than that someone was there. */
+        LIT("KEPT: LIT WITH TORCHES", 0x9dff2e), PORTAL("KEPT: PORTAL", 0xa64dff),
         ENTITY("KEPT: PETS AND DECORATIONS", 0x35e0d0), PLAYER("KEPT: PLAYER OR RESPAWN POINT", 0xff8ad8), UNREADABLE("KEPT: COULD NOT BE READ", 0x8c8c8c),
         PAINTED("KEPT: PAINTED BY HAND", 0xffffff), ERASED("REMOVED: PAINTED BY HAND", 0xff7a1a);
 

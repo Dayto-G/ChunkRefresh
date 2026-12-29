@@ -80,6 +80,109 @@ final class BuiltChunksTest {
         assertEquals(PlacedBlocks.Found.PLACED, clear("minecraft:red_bed", 1, 200));
     }
 
+    /** A tunnel through stone from y 60 down to the east, with a torch on the fourth step. */
+    private LitCaves.Stairs stairs(int steps, int width, int height, int tread) {
+        int[] cover = new int[256];
+        java.util.Arrays.fill(cover, 70);
+        LitCaves.Blocks b = new LitCaves.Blocks(cover);
+        byte[][] sections = new byte[5][4096];
+        for (int i = 0; i < steps; i++)
+            for (int w = 0; w < width; w++)
+                for (int h = 0; h < height; h++) {
+                    int y = 60 - i / tread + h;
+                    sections[y >> 4][(y & 15) << 8 | (5 + w) << 4 | i] = LitCaves.OPEN;
+                }
+        for (int s = 0; s < 5; s++) b.add(s, sections[s]);
+        return b.stairs(List.of(new int[] {3, 60 - 3 / tread + 1, 5}));
+    }
+
+    @Test void recognisesDugStairways() {
+        assertEquals(LitCaves.Stairs.WHOLE, stairs(8, 1, 3, 1));
+        assertEquals(LitCaves.Stairs.WHOLE, stairs(16, 2, 4, 1));
+        assertEquals(LitCaves.Stairs.WHOLE, stairs(16, 3, 3, 1));
+        assertEquals(LitCaves.Stairs.WHOLE, stairs(16, 1, 3, 2));
+        assertEquals(LitCaves.Stairs.PART, stairs(4, 1, 3, 1));
+        assertEquals(LitCaves.Stairs.NONE, stairs(16, 1, 2, 100), "a flat tunnel");
+        assertEquals(LitCaves.Stairs.NONE, stairs(16, 6, 3, 1), "a slope in a cave");
+        assertEquals(LitCaves.Stairs.NONE, stairs(16, 1, 9, 1), "a ravine");
+    }
+
+    /** Chunks from x and z 0 with this many torches each, without the ones left out. */
+    private static Map<Long, Integer> torches(int width, int depth, int each, Long... leftOut) {
+        Map<Long, Integer> out = new java.util.HashMap<>();
+        for (int x = 0; x < width; x++) for (int z = 0; z < depth; z++) out.put(Chunks.key(x, z), each);
+        out.keySet().removeAll(List.of(leftOut));
+        return out;
+    }
+
+    @Test void keepsLitCavesAsAWhole() {
+        Map<Long, Integer> cave = torches(5, 5, 6, Chunks.key(2, 2), Chunks.key(2, 3));
+        cave.put(Chunks.key(6, 2), 1);
+        cave.put(Chunks.key(20, 2), 5);
+        java.util.Set<Long> found = LitCaves.find(cave);
+        assertTrue(found.containsAll(torches(5, 5, 1).keySet()), "also the part without torches");
+        assertTrue(found.contains(Chunks.key(6, 2)) && !found.contains(Chunks.key(20, 2)) && !found.contains(Chunks.key(2, 7)));
+    }
+
+    @Test void miningTripsAreNotLitCaves() {
+        assertEquals(java.util.Set.of(), LitCaves.find(torches(100, 1, 6)), "a long trail");
+        assertEquals(java.util.Set.of(), LitCaves.find(torches(3, 3, 10)), "a small cave");
+    }
+
+    /** Saves chunk 0, 0 with a structure that starts there: two pieces, from x 0 to 31 and y 10 to 20. */
+    private void saveStart(String id) throws IOException {
+        var b = new java.io.ByteArrayOutputStream();
+        var o = new java.io.DataOutputStream(b);
+        o.writeByte(10); o.writeUTF("");
+        for (String s : List.of("structures", "starts", id)) { o.writeByte(10); o.writeUTF(s); }
+        o.writeByte(9); o.writeUTF("Children"); o.writeByte(10); o.writeInt(2);
+        for (int x = 0; x < 32; x += 16) {
+            o.writeByte(11); o.writeUTF("BB"); o.writeInt(6);
+            for (int n : new int[] {x, 10, 0, x + 15, 20, 15}) o.writeInt(n);
+            o.writeByte(0);
+        }
+        for (int i = 0; i < 4; i++) o.writeByte(0);
+        try (var f = new java.io.RandomAccessFile(folder.resolve("r.0.0.mca").toFile(), "rw")) {
+            f.writeInt(2 << 8 | 1);
+            f.seek(8192);
+            f.writeInt(b.size() + 1);
+            f.writeByte(3);
+            f.write(b.toByteArray());
+            f.setLength(12288);
+        }
+    }
+
+    /** A chunk under the ground with some blocks in a row at y 17, that refers to a structure starting in chunk 0, 0. */
+    private static Map<String, Object> inStructure(String id, String block, int count) {
+        long[] data = new long[256], heights = new long[37];
+        for (int i = 0; i < count; i++) data[16] |= 1L << i * 4;
+        for (int i = 0; i < 256; i++) heights[i / 7] |= 135L << i % 7 * 9;
+        return Map.of("Heightmaps", Map.of("MOTION_BLOCKING_NO_LEAVES", heights), "yPos", -4,
+            "structures", Map.of("References", Map.of(id, new long[] {0})),
+            "sections", List.of(Map.of("Y", (byte) 1, "block_states", Map.of("palette", List.of("minecraft:air", block), "data", data))));
+    }
+
+    @Test void structuresWithManyTorchesAreExplored() throws IOException {
+        String id = "minecraft:trial_chambers";
+        saveStart(id);
+        PlacedBlocks p = new PlacedBlocks(folder);
+        PlacedBlocks.Look look = p.look(inStructure(id, "minecraft:torch", 9), 0, 0, true, Rules.Builds.CLEAR);
+        assertEquals(Map.of(id + "@0", 9), look.inStructures());
+        assertEquals(PlacedBlocks.Found.NOTHING, look.found());
+        assertEquals(java.util.Set.of(), p.explored(id + "@0", 7));
+        assertEquals(java.util.Set.of(Chunks.key(0, 0), Chunks.key(1, 0)), p.explored(id + "@0", 9));
+    }
+
+    @Test void restsOfStructuresWithoutTheirStartStaySecret() {
+        for (String[] s : new String[][] {{"mineshaft", "oak_planks"}, {"stronghold", "stone_bricks"}, {"trial_chambers", "red_bed"}, {"ancient_city", "gray_wool"}}) {
+            String id = "minecraft:" + s[0];
+            PlacedBlocks p = new PlacedBlocks(folder);
+            assertEquals(PlacedBlocks.Found.NOTHING, p.look(inStructure(id, "minecraft:" + s[1], 9), 0, 0, true, Rules.Builds.CLEAR).found(), id);
+            assertEquals(PlacedBlocks.Found.PLACED, p.look(inStructure(id, "minecraft:enchanting_table", 1), 0, 0, true, Rules.Builds.CLEAR).found(), id);
+            assertEquals(java.util.Set.of(), p.explored(id + "@0", 999));
+        }
+    }
+
     @Test void cavesAreRecognisedWithoutSavedHeights() {
         assertEquals(PlacedBlocks.Found.NOTHING, torchesUnder("minecraft:stone"));
         assertEquals(PlacedBlocks.Found.PLACED, torchesUnder("minecraft:oak_leaves"));

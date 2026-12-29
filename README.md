@@ -5,6 +5,7 @@
 New Minecraft versions add new land, but only in places where nobody has been yet. ChunkRefresh **updates your Paper server** and **makes the land far from spawn new again**, without starting a new world.
 
 - **Spawn stays**, and so can roads, houses, pets and portals farther away. You choose how much.
+- **Places you lit with many torches** can stay too: big caves, stairways and explored structures.
 - **You see it on a map first, in the game.** Red gets new land, the rest stays. You can paint what to keep or renew.
 - **A backup is made first**, so you can undo the update. You then lose what players did since.
 
@@ -64,7 +65,9 @@ Your crosshair is the mouse. Right click presses a button.
 | Change the brush size | Shift + mouse wheel, or **-** and **+** next to the size |
 | Take back a brush stroke, or do it again | **UNDO** and **REDO** |
 
-- **RENEW skips** builds, portals, pets, your protected places and the area around spawn. **Hold Shift** to renew those too. You then get a warning before you choose.
+- **A light green line** means that the land stays because you lit something there with torches: a big cave, a stairway or a structure. Want it new anyway? Paint **RENEW** over it with Shift held down.
+- **No spoilers:** the map does not mark structures that nobody explored. You see the land from above, so a village can be visible, just as on any map.
+- **RENEW skips** builds, places lit with torches, portals, pets, your protected places and the area around spawn. **Hold Shift** to renew those too. You then get a warning before you choose.
 - **UNDO on the map** only takes back a brush stroke. The command `/chunkrefresh undo` puts the whole server back.
 - Your paint is saved until the update is done. What you paint after choosing only counts if you preview and choose again.
 
@@ -80,14 +83,17 @@ The area around spawn always stays: 1000 blocks, unless you give another number.
 | Roads with torches or rails, houses, placed chests, beds and doors | stays | stays | **removed** |
 | Item frames, paintings, armor stands, chest boats | stays | stays | **removed** |
 | Places where players spent a long time | from 5 minutes | from 2 hours | **removed** |
-| Explored caves with torches, a single torch in the wild | stays | **removed** | **removed** |
+| Big caves you lit up (about 100 torches or more, close together) | stays | stays | **removed** |
+| Stairways you dug, with torches | stays | stays | **removed** |
+| Structures you explored and lit with many torches | stays | stays | **removed** |
+| Other explored caves with torches, a single torch in the wild | stays | **removed** | **removed** |
 | Land where nobody did anything | **removed** | **removed** | **removed** |
 
 A small edge around each kept place stays too. **With Fresh, far bases are removed**, so protect the ones you want first.
 
 ![The same world with each level](docs/levels.png)
 
-The outline tells why land stays: green is the area around spawn, yellow is placed blocks, blue is play time, turquoise is a pet. Dark stripes are places where no land exists yet. Each preview also saves these maps as pictures in `plugins/ChunkRefresh/`.
+The outline tells why land stays: green is the area around spawn, yellow is placed blocks, blue is play time, turquoise is a pet, light green is a place that you lit with torches. Dark stripes are places where no land exists yet. Each preview also saves these maps as pictures in `plugins/ChunkRefresh/`.
 
 ## Good to know
 
@@ -116,6 +122,9 @@ The world spawn, which Spawnerino and `/setworldspawn` set. Spawns that other pl
 - **Play time:** Minecraft saves how long players were near each chunk, up to about 128 blocks away. Every visit adds up.
 - **Placed blocks:** it looks for blocks that people place. One visit is enough. Blocks inside generated structures do not count.
 - **Caves:** with Balanced, torches, ladders, cobblestone, crafting tables and furnaces only count in the open, and only if there is more nearby. That is why torches in a road tunnel do not count. A chest, bed, door or rail does count underground.
+- **Lit caves:** with Balanced, a cave stays as a whole if it has about 100 torches or more, close together. A mining trip leaves a thin trail of torches, so that does not count. Very long trips that light up everything can count.
+- **Dug stairways:** a narrow tunnel with torches that goes down one block with every step, or every second step. Spirals count too. Not found: stairways wider than 3 blocks, stairways without torches, and flat tunnels with only torches.
+- **Explored structures:** a structure stays as a whole if it has many torches of yours: from about 8 in a small one to 25 in a large one, such as a trial chamber or an ancient city. If you only passed through, it is renewed. Mineshafts, strongholds and mansions have torches of their own, so those need more. **Villages and outposts** have so many that this is not reliable: use `/chunkrefresh keep` or paint **KEEP** there.
 - **Chests:** a placed chest counts, unless it stands on mossy cobblestone, or on cobblestone underground. That looks like a dungeon.
 
 In the game, point at a level in the chat to see how much each of these keeps.
@@ -132,7 +141,7 @@ Change these in `plugins/ChunkRefresh/config.yml`. The preview then also shows a
 | `keep-played-minutes` | 120 | Play time from which a chunk stays, 0 to ignore it |
 | `keep-buffer-chunks` | 1 | Chunks that also stay around each kept place |
 | `keep-placed-blocks` | true | Keep roads, builds and portals |
-| `keep-cave-torches` | false | Also keep explored caves and single torches |
+| `keep-cave-torches` | false | Also keep all other explored caves and single torches |
 | `placed-blocks-buffer-chunks` | 1 | Chunks that also stay around placed blocks |
 | `keep-entities` | true | Keep pets, named mobs and decorations |
 

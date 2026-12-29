@@ -466,7 +466,7 @@ final class MapWall implements Listener {
         };
         if (mark == Painting.Mark.RENEW) {
             Selection s = screen.selection();
-            if (chunks.removeIf(k -> s.guarded((int) (k >> 32), (int) (long) k))) hint(wall, "Skipped builds and protected land. Hold Shift to renew those too");
+            if (chunks.removeIf(k -> s.guarded((int) (k >> 32), (int) (long) k))) hint(wall, "Skipped builds, places lit with torches and protected land. Hold Shift to renew those too");
         }
         if (!goOn && painter == wall) painter = null;
         if (!host.painting().paint(chunks, mark, painter != wall)) return;   // the first change still has to start a stroke of its own

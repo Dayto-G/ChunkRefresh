@@ -48,6 +48,7 @@ final class ChunkReader implements AutoCloseable {
     private int end;
     private boolean sawTypicalBlock;
     private boolean sawPortal;
+    private boolean sawTorch;
     // Where its sections are, for drawing it.
     private int sections;
     private int[] sectionY = new int[32];
@@ -65,6 +66,7 @@ final class ChunkReader implements AutoCloseable {
         final byte[] text;
         final boolean typical;
         final boolean portal;
+        final boolean torch;
         final boolean water;
         final boolean air;
         int color = -1;
@@ -74,6 +76,7 @@ final class ChunkReader implements AutoCloseable {
             String s = string();
             typical = PlacedBlocks.isTypical(s);
             portal = PlacedBlocks.isPortal(s);
+            torch = PlacedBlocks.isTorch(s);
             water = s.equals("minecraft:water");
             air = s.equals("minecraft:air") || s.equals("minecraft:cave_air") || s.equals("minecraft:void_air");
         }
@@ -93,12 +96,12 @@ final class ChunkReader implements AutoCloseable {
 
     /** The play time in ticks, or null if the chunk does not have one. Ask for chunks in file order. */
     Number read(int location, Path folder, int cx, int cz) throws IOException {
-        sawTypicalBlock = sawPortal = false;
+        sawTypicalBlock = sawPortal = sawTorch = false;
         sections = surfaceAt = seaFloorAt = lowestSection = 0;
         try {
             return readFast(location, folder, cx, cz);
         } catch (IOException | DataFormatException | IndexOutOfBoundsException e) {
-            sawTypicalBlock = sawPortal = true;   // unknown, so let the full reader look
+            sawTypicalBlock = sawPortal = sawTorch = true;   // unknown, so let the full reader look
             b = null;
             surfaceAt = 0;
             return Chunks.readChunk(file, location, folder, cx, cz).get("InhabitedTime") instanceof Number n ? n : null;
@@ -107,6 +110,9 @@ final class ChunkReader implements AutoCloseable {
 
     /** Whether the last chunk read contains a name for which {@link PlacedBlocks#isTypical} holds. */
     boolean sawTypicalBlock() { return sawTypicalBlock; }
+
+    /** Whether it contains the name of a torch. */
+    boolean sawTorch() { return sawTorch; }
 
     /** Whether it contains a portal that players made. */
     boolean sawPortal() { return sawPortal; }
@@ -401,6 +407,7 @@ final class ChunkReader implements AutoCloseable {
                 Word w = word();
                 sawTypicalBlock |= w.typical;
                 sawPortal |= w.portal;
+                sawTorch |= w.torch;
             }
             case 9 -> {
                 int item = next();

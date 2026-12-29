@@ -50,7 +50,7 @@ final class KeptEntities {
 
     private static boolean isDecoration(Map<?, ?> e, int cx, int cz, PlacedBlocks structures) {
         return e.get("id") instanceof String id && DECORATION.matcher(id).matches() && e.get("Pos") instanceof List<?> p && p.size() == 3
-            && !structures.insideStructure(cx, cz, floor(p.get(0)), floor(p.get(1)), floor(p.get(2)));
+            && !structures.insideStructure(cx, cz, floor(p.get(0)), floor(p.get(1)), floor(p.get(2)), id);
     }
 
     static boolean belongsToPlayer(Map<?, ?> e) {

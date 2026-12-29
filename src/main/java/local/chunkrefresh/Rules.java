@@ -13,7 +13,10 @@ import java.util.Map;
  * @param entities     which entities keep a chunk
  */
 record Rules(double minutes, int buffer, Builds builds, int placedBuffer, Entities entities) {
-    /** CLEAR leaves out what people drop along the way, such as torches in a cave. See {@link PlacedBlocks}. */
+    /**
+     * CLEAR leaves out what people drop along the way, such as torches in a cave, unless they lit up a big cave or a stairway
+     * that they dug. See {@link PlacedBlocks} and {@link LitCaves}.
+     */
     enum Builds { NONE, PORTALS, CLEAR, ALL }
 
     enum Entities { NONE, PETS, ALL }
@@ -38,11 +41,14 @@ record Rules(double minutes, int buffer, Builds builds, int placedBuffer, Entiti
     static String describe(String level) {
         return switch (level) {
             case "careful" -> "careful: keeps the most. Everything balanced keeps, plus explored caves and anywhere players spent 5 minutes.";
-            case "balanced" -> "balanced: the normal choice. Keeps roads, builds, pets, portals and places where players spent 2 hours. Explored caves are renewed.";
+            case "balanced" -> "balanced: the normal choice. Keeps roads, builds, pets, portals, places where players spent 2 hours, and what you lit with many torches: big caves, dug stairways and structures. Other explored caves are renewed.";
             case CUSTOM -> CUSTOM + ": your own numbers from config.yml.";
             default -> "fresh: the most new land. Keeps only your keep list, portals, pets, and where players log out or respawn. Far roads and bases are removed!";
         };
     }
+
+    /** Whether blocks that players placed keep a chunk, and not only portals. */
+    boolean looksForBlocks() { return builds == Builds.CLEAR || builds == Builds.ALL; }
 
     /** Whether these are other numbers than those of the levels. */
     boolean isCustom() { return !BY_LEVEL.containsValue(this); }
