@@ -116,13 +116,31 @@ final class MapScreenTest {
         assertArrayEquals(new long[] {before[0] - 1, before[1] + 1}, s.counts());
     }
 
+    @Test void theLegendHasOnlyWhatIsOnTheMap() {
+        MapScreen s = screen();
+        assertEquals(Set.of(Kind.REMOVED, Kind.NEAR, Kind.BUILT, Kind.PLAYER), s.kinds().keySet());
+        s.painted(Map.of(FAR, Mark.KEEP, BASE, Mark.RENEW_ALL, BESIDE, Mark.RENEW), true, true, false);
+        assertEquals(Map.of(Kind.PAINTED, 1, Kind.ERASED, 2, Kind.PLAYER, 1), s.kinds().entrySet().stream()
+            .filter(e -> e.getKey() != Kind.REMOVED && e.getKey() != Kind.NEAR).collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
+
+        int[] shown = s.draw();
+        assertFalse(s.onLand(3, MapScreen.HEIGHT - 3));
+        assertTrue(s.onLand(300, MapScreen.HEIGHT - 3) && s.onLand(3, 200));
+        s.tool(MapScreen.Tool.KEEP);
+        assertSame(shown, s.withBrush(shown, 3, MapScreen.HEIGHT - 3), "no brush on the legend");
+        s.legend(false);
+        s.draw();
+        assertTrue(s.onLand(3, MapScreen.HEIGHT - 3));
+        for (Kind k : Kind.values()) assertTrue(k.brief.length() <= 16, k.brief);
+    }
+
     @Test void everyButtonIsOnThePanelAndSeparate() {
         MapScreen s = screen();
         for (int y = 0; y < MapScreen.HEIGHT; y++)
             for (int x = 0; x < MapScreen.WIDTH; x++) assertFalse(MapScreen.onMap(x, y) && s.buttonAt(x, y) != null);
         Set<MapScreen.Button> found = new HashSet<>();
         for (int y = 0; y < MapScreen.HEIGHT; y++) for (int x = 0; x < MapScreen.WIDTH; x++) if (s.buttonAt(x, y) != null) found.add(s.buttonAt(x, y));
-        assertEquals(3 + 3 + 4 + 2 + 3 + 2, found.size());
+        assertEquals(3 + 3 + 4 + 2 + 3 + 1 + 2, found.size());
         for (int zoom = 0; zoom < 8; zoom++) {
             for (int y = 0; y < MapScreen.HEIGHT; y += 7) for (int x = 0; x < MapScreen.WIDTH; x += 7) assertNotNull(s.describe(x, y));
             assertEquals(MapScreen.WIDTH * MapScreen.HEIGHT, s.draw().length);

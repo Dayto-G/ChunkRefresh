@@ -21,17 +21,21 @@ import java.util.zip.DeflaterOutputStream;
  */
 final class PreviewMap {
     enum Kind {
-        REMOVED("REMOVED AND GENERATED AGAIN", 0xd9483b), NEAR("KEPT: IN THE RADIUS", 0x2e8b57), LISTED("KEPT: YOUR KEEP LIST", 0xf2f2f2),
-        PLAYED("KEPT: PLAY TIME", 0x4a9dff), BUILT("KEPT: PLACED BLOCKS", 0xffd23f),
+        REMOVED("REMOVED AND GENERATED AGAIN", "BECOMES NEW LAND", 0xd9483b), NEAR("KEPT: IN THE RADIUS", "ALWAYS KEPT AREA", 0x2e8b57),
+        LISTED("KEPT: YOUR KEEP LIST", "YOUR KEEP LIST", 0xf2f2f2),
+        PLAYED("KEPT: PLAY TIME", "LONG PLAY TIME", 0x4a9dff), BUILT("KEPT: PLACED BLOCKS", "BUILDS AND ROADS", 0xffd23f),
         /** One name for caves, stairways and structures, so that the map does not tell more than that someone was there. */
-        LIT("KEPT: LIT WITH TORCHES", 0x9dff2e), PORTAL("KEPT: PORTAL", 0xa64dff),
-        ENTITY("KEPT: PETS AND DECORATIONS", 0x35e0d0), PLAYER("KEPT: PLAYER OR RESPAWN POINT", 0xff8ad8), UNREADABLE("KEPT: COULD NOT BE READ", 0x8c8c8c),
-        PAINTED("KEPT: PAINTED BY HAND", 0xffffff), ERASED("REMOVED: PAINTED BY HAND", 0xff7a1a);
+        LIT("KEPT: LIT WITH TORCHES", "LIT WITH TORCHES", 0x9dff2e), PORTAL("KEPT: PORTAL", "PORTAL", 0xa64dff),
+        ENTITY("KEPT: PETS AND DECORATIONS", "PETS AND DECOR", 0x35e0d0),
+        PLAYER("KEPT: PLAYER OR RESPAWN POINT", "PLAYER OR BED", 0xff8ad8), UNREADABLE("KEPT: COULD NOT BE READ", "NOT READABLE", 0x8c8c8c),
+        PAINTED("KEPT: PAINTED BY HAND", "PAINTED TO KEEP", 0xffffff), ERASED("REMOVED: PAINTED BY HAND", "PAINTED TO RENEW", 0xff7a1a);
 
         final String label;
+        /** For the legend of the map in the game, which has little room. */
+        final String brief;
         final int color;
 
-        Kind(String label, int color) { this.label = label; this.color = color; }
+        Kind(String label, String brief, int color) { this.label = label; this.brief = brief; this.color = color; }
 
         boolean stays() { return this != REMOVED && this != ERASED; }
     }

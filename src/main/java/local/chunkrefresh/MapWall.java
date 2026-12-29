@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -77,6 +78,8 @@ final class MapWall implements Listener {
     private final ChunkRefresh plugin;
     private final Host host;
     private final Map<UUID, Wall> walls = new HashMap<>();
+    /** Who hid the legend. It stays hidden for them until the server stops. */
+    private final Set<UUID> withoutLegend = new HashSet<>();
     private final Map<Integer, Byte> palette = new HashMap<>();
     private List<MapView> views;
     private int tick;
@@ -167,6 +170,7 @@ final class MapWall implements Listener {
         }
         if (turn != 0) player.sendMessage("There is no room in front of you, so the map is " + (turn == 1 ? "to your right." : turn == 3 ? "to your left." : "behind you."));
         Wall wall = new Wall(player, place, new MapScreen(host.scan(), level, x, z));
+        wall.screen.legend(!withoutLegend.contains(player.getUniqueId()));
         try {
             spawn(wall);
         } catch (IOException e) {
@@ -335,7 +339,7 @@ final class MapWall implements Listener {
             if (!p.isOnline() || p.isDead() || !p.getWorld().equals(wall.from.getWorld()) || p.getLocation().distance(wall.from) > FURTHEST) { close(p); continue; }
             if (tick % 2 != 0) continue;
             wall.aim = aim(wall);
-            long at = wall.aim == null || !MapScreen.onMap(wall.aim[0], wall.aim[1]) ? Long.MIN_VALUE
+            long at = wall.aim == null || !wall.screen.onLand(wall.aim[0], wall.aim[1]) ? Long.MIN_VALUE
                 : Chunks.key(wall.screen.blockX(wall.aim[0]) >> 4, wall.screen.blockZ(wall.aim[1]) >> 4);
             if (at != wall.drawnAt) {
                 wall.drawnAt = at;
@@ -366,7 +370,9 @@ final class MapWall implements Listener {
         wall.lastRight = tick;
         int[] at = wall.aim = aim(wall);
         if (at == null) return;
-        if (MapScreen.onMap(at[0], at[1]) && wall.screen.tool() != Tool.MOVE) paint(wall, at, held);
+        boolean onLand = wall.screen.onLand(at[0], at[1]);
+        if (!onLand) wall.screen.liftBrush();
+        if (onLand && wall.screen.tool() != Tool.MOVE) paint(wall, at, held);
         else if (!held) click(wall, at);
     }
 
@@ -403,7 +409,7 @@ final class MapWall implements Listener {
     @EventHandler public void onQuit(PlayerQuitEvent e) { close(e.getPlayer()); }
 
     private void zoom(Wall wall, boolean in, int[] at) {
-        boolean onMap = MapScreen.onMap(at[0], at[1]);
+        boolean onMap = wall.screen.onLand(at[0], at[1]);
         if (!wall.screen.zoom(in, onMap ? at[0] : MapScreen.MAP / 2, onMap ? at[1] : MapScreen.HEIGHT / 2)) return;
         redraw(wall, true);
         readDetail(wall);
@@ -414,7 +420,7 @@ final class MapWall implements Listener {
         Player player = wall.player;
         painter = null;   // what is painted from here on is a new stroke, also if the button stays down
         wall.releasedBrush = true;
-        if (MapScreen.onMap(at[0], at[1])) {
+        if (screen.onLand(at[0], at[1])) {
             screen.center(screen.blockX(at[0]), screen.blockZ(at[1]));
             redraw(wall, true);
             readDetail(wall);
@@ -446,6 +452,11 @@ final class MapWall implements Listener {
             case UNDO -> { if (painting.undo()) painted(); }
             case REDO -> { if (painting.redo()) painted(); }
             case CLEAR -> { if (painting.paint(painting.marks().keySet(), null, true)) painted(); }
+            case LEGEND -> {
+                screen.legend(!screen.legend());
+                if (screen.legend()) withoutLegend.remove(player.getUniqueId());
+                else withoutLegend.add(player.getUniqueId());
+            }
             case CHOOSE -> { host.choose(player, screen.level()); return; }
             case CLOSE -> { close(player); return; }
         }

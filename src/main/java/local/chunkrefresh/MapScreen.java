@@ -3,6 +3,7 @@ package local.chunkrefresh;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -23,12 +24,14 @@ final class MapScreen {
     private static final int MOST_BLOCKS_PER_PIXEL = 64;
     private static final int PANEL = 0x2a2f37, BUTTON = 0x4b515b, OFF = 0x353a42, WHITE = 0xffffff, FAINT = 0x7d838c;
 
+    private static final String NO_LAND = "NO LAND YET";
+
     /** The outcome of a scan, for all levels. */
     record Scan(Map<String, Selection> levels, Set<Long> saved, Terrain terrain) {}
 
     enum Tool { MOVE, KEEP, RENEW, RESET }
 
-    enum Action { LEVEL, ZOOM_IN, ZOOM_OUT, ME, TOOL, SMALLER, LARGER, UNDO, REDO, CLEAR, CHOOSE, CLOSE }
+    enum Action { LEVEL, ZOOM_IN, ZOOM_OUT, ME, TOOL, SMALLER, LARGER, UNDO, REDO, CLEAR, LEGEND, CHOOSE, CLOSE }
 
     /** @param value the level or tool, or else empty */
     record Button(Action action, String value, String label, int x, int y, int width, int height) {
@@ -47,7 +50,12 @@ final class MapScreen {
     private int playerX, playerZ;
     /** Finer terrain for the part in view, if it has been read. */
     private Terrain detail;
-    private final Map<String, long[]> counts = new HashMap<>();
+    private final Map<String, Map<Kind, Integer>> counts = new HashMap<>();
+    private boolean legend = true;
+    /** Whether some saved chunks have no land to show. */
+    private boolean stripes;
+    /** How far the legend reaches, from the lower left corner of the map. */
+    private int legendWidth, legendHeight;
     /** The chunk where the brush was last, {x, z}, or null if it is not painting. */
     private int[] brushWas;
 
@@ -64,6 +72,7 @@ final class MapScreen {
         detail = null;
         brushWas = null;
         counts.clear();
+        stripes = scan.terrain != null && scan.saved.stream().anyMatch(k -> scan.terrain.tile((int) (k >> 32), (int) (long) k) == null);
         level = scan.levels.containsKey(wanted) ? wanted : scan.levels.keySet().iterator().next();
         buttons.clear();
         int x = MAP + 4, w = 120, half = 58, y = 4;
@@ -84,6 +93,7 @@ final class MapScreen {
         button(Action.UNDO, "", "UNDO", x, y, half, 20);
         button(Action.REDO, "", "REDO", x + 62, y, half, 20);
         button(Action.CLEAR, "", "CLEAR ALL", x, y + 22, w, 20);
+        button(Action.LEGEND, "", "LEGEND", x, y + 46, w, 20);
         button(Action.CHOOSE, "", "CHOOSE", x, HEIGHT - 58, w, 30);
         button(Action.CLOSE, "", "CLOSE", x, HEIGHT - 24, w, 20);
     }
@@ -121,6 +131,16 @@ final class MapScreen {
     boolean saved(long chunk) { return scan.saved.contains(chunk); }
 
     Button buttonAt(int x, int y) { return buttons.stream().filter(b -> b.has(x, y)).findFirst().orElse(null); }
+
+    boolean legend() { return legend; }
+
+    void legend(boolean show) { legend = show; }
+
+    /** Whether the land can be seen here, and not a button or the legend. */
+    boolean onLand(int x, int y) { return onMap(x, y) && !(legend && x < legendWidth && y >= HEIGHT - legendHeight); }
+
+    /** Lets the next part of a stroke start anew, without a line from where the brush was. */
+    void liftBrush() { brushWas = null; }
 
     static boolean onMap(int x, int y) { return x >= 0 && x < MAP && y >= 0 && y < HEIGHT; }
 
@@ -183,20 +203,26 @@ final class MapScreen {
 
     /** {renewed, stays} for the level on show, with what was painted. */
     long[] counts() {
-        long[] n = counts.computeIfAbsent(level, l -> {
+        long[] n = new long[2];
+        kinds().forEach((kind, chunks) -> n[kind.stays() ? 1 : 0] += chunks);
+        return n;
+    }
+
+    /** How many chunks there are of each kind on the whole map, for the level on show and with what was painted. */
+    Map<Kind, Integer> kinds() {
+        Map<Kind, Integer> n = new EnumMap<>(counts.computeIfAbsent(level, l -> {
             Selection s = scan.levels.get(l).with(Map.of());
-            long[] c = new long[2];
-            for (long k : scan.saved) c[s.kind((int) (k >> 32), (int) k).stays() ? 1 : 0]++;
+            Map<Kind, Integer> c = new EnumMap<>(Kind.class);
+            for (long k : scan.saved) c.merge(s.kind((int) (k >> 32), (int) k), 1, Integer::sum);
             return c;
-        }).clone();
+        }));
         Selection s = selection();
         for (long k : marks.keySet()) {
             if (!saved(k)) continue;
-            boolean before = s.byLevel((int) (k >> 32), (int) k).stays(), after = s.kind((int) (k >> 32), (int) k).stays();
-            if (before == after) continue;
-            n[after ? 1 : 0]++;
-            n[after ? 0 : 1]--;
+            n.merge(s.byLevel((int) (k >> 32), (int) k), -1, Integer::sum);
+            n.merge(s.kind((int) (k >> 32), (int) k), 1, Integer::sum);
         }
+        n.values().removeIf(chunks -> chunks == 0);
         return n;
     }
 
@@ -220,10 +246,29 @@ final class MapScreen {
         Button size = buttons.stream().filter(b -> b.action == Action.SMALLER).findFirst().orElseThrow();
         String chunks = String.valueOf(brush());
         text(out, chunks, MAP + 64 - chunks.length() * 6, size.y + 3, WHITE);
+        if (legend) drawLegend(out);
         long[] n = counts();
         text(out, n[0] + " NEW", MAP + 6, HEIGHT - 94, 0xff6b5c);
         text(out, n[1] + " STAY", MAP + 6, HEIGHT - 76, 0x5fd08a);
         return out;
+    }
+
+    /** Only the colors that are on the map somewhere, so that it covers little land. */
+    private void drawLegend(int[] out) {
+        List<Kind> kinds = List.copyOf(kinds().keySet());
+        int lines = kinds.size() + (stripes ? 1 : 0), longest = Math.max(stripes ? NO_LAND.length() : 0, kinds.stream().mapToInt(k -> k.brief.length()).max().orElse(0));
+        legendWidth = 24 + longest * 12 + 4;
+        legendHeight = lines * 18 + 6;
+        fill(out, 0, HEIGHT - legendHeight, legendWidth, legendHeight, PANEL);
+        int y = HEIGHT - legendHeight + 5;
+        for (Kind k : kinds) {
+            fill(out, 5, y, 14, 14, k.color);
+            text(out, k.brief, 24, y, WHITE);
+            y += 18;
+        }
+        if (!stripes) return;
+        for (int j = 0; j < 14; j++) for (int i = 0; i < 14; i++) out[(y + j) * WIDTH + 5 + i] = PreviewMap.empty(Kind.REMOVED, (i + j) / 4 % 2 == 0);
+        text(out, NO_LAND, 24, y, WHITE);
     }
 
     private void drawButton(int[] out, Button b) {
@@ -237,7 +282,7 @@ final class MapScreen {
             case TOOL -> canPaint || b.value.equals(Tool.MOVE.name());
             default -> true;
         };
-        boolean selected = b.action == Action.LEVEL && b.value.equals(level) || b.action == Action.TOOL && b.value.equals(tool.name());
+        boolean selected = b.action == Action.LEVEL && b.value.equals(level) || b.action == Action.LEGEND && legend || b.action == Action.TOOL && b.value.equals(tool.name());
         int color = b.action == Action.CHOOSE && on ? 0x2e8b57 : !on ? OFF : selected ? WHITE : BUTTON;
         fill(out, b.x, b.y, b.width, b.height, color);
         int text = !on ? FAINT : selected ? 0x1b1e23 : switch (b.value) {
@@ -320,22 +365,22 @@ final class MapScreen {
 
     /** Adds the outline of the brush to a copy of a picture. */
     int[] withBrush(int[] picture, int px, int py) {
-        if (tool == Tool.MOVE || !canPaint || !onMap(px, py)) return picture;
+        if (tool == Tool.MOVE || !canPaint || !onLand(px, py)) return picture;
         int[] out = picture.clone();
         int x0 = left() >> 4, z0 = top() >> 4;
         Set<Long> under = Set.copyOf(brushAt(px, py));
         if (blocksPerPixel >= 16) {
-            for (long k : under) onMap(out, ((int) (k >> 32) - x0) * 16 / blocksPerPixel, ((int) k - z0) * 16 / blocksPerPixel, WHITE);
+            for (long k : under) onLand(out, ((int) (k >> 32) - x0) * 16 / blocksPerPixel, ((int) k - z0) * 16 / blocksPerPixel, WHITE);
             return out;
         }
         int size = 16 / blocksPerPixel;
         for (long k : under) {
             int cx = (int) (k >> 32), cz = (int) k, x = (cx - x0) * size, y = (cz - z0) * size;
             for (int i = 0; i < size; i++) {
-                if (!under.contains(Chunks.key(cx - 1, cz))) onMap(out, x, y + i, WHITE);
-                if (!under.contains(Chunks.key(cx + 1, cz))) onMap(out, x + size - 1, y + i, WHITE);
-                if (!under.contains(Chunks.key(cx, cz - 1))) onMap(out, x + i, y, WHITE);
-                if (!under.contains(Chunks.key(cx, cz + 1))) onMap(out, x + i, y + size - 1, WHITE);
+                if (!under.contains(Chunks.key(cx - 1, cz))) onLand(out, x, y + i, WHITE);
+                if (!under.contains(Chunks.key(cx + 1, cz))) onLand(out, x + size - 1, y + i, WHITE);
+                if (!under.contains(Chunks.key(cx, cz - 1))) onLand(out, x + i, y, WHITE);
+                if (!under.contains(Chunks.key(cx, cz + 1))) onLand(out, x + i, y + size - 1, WHITE);
             }
         }
         return out;
@@ -361,10 +406,12 @@ final class MapScreen {
                 case UNDO -> "Undo the last brush stroke";
                 case REDO -> "Do the brush stroke again";
                 case CLEAR -> "Take all paint away. Undo brings it back";
+                case LEGEND -> legend ? "Hide what the colors mean" : "Show what the colors mean";
                 case CHOOSE -> "Choose " + level + ". You are asked if you are sure";
                 case CLOSE -> "Close the map. Your paint is saved";
             };
         }
+        if (!onLand(px, py)) return "What the colors mean. Press LEGEND to hide this";
         int x = blockX(px), z = blockZ(py);
         String place = x + ", " + z + ": ";
         if (!saved(Chunks.key(x >> 4, z >> 4))) return place + "nobody has been here";
@@ -377,6 +424,8 @@ final class MapScreen {
     }
 
     private static void onMap(int[] out, int x, int y, int color) { if (onMap(x, y)) out[y * WIDTH + x] = color; }
+
+    private void onLand(int[] out, int x, int y, int color) { if (onLand(x, y)) out[y * WIDTH + x] = color; }
 
     private static void text(int[] out, String s, int x, int y, int color) {
         PreviewMap.letters(s, (column, row) -> fill(out, x + column * 2, y + row * 2, 2, 2, color));

@@ -63,6 +63,7 @@ Your crosshair is the mouse. Right click presses a button.
 | Get new land | **RENEW**, then hold right click over it |
 | Wipe my paint off | **RESET** and hold right click, or **CLEAR ALL** |
 | Change the brush size | Shift + mouse wheel, or **-** and **+** next to the size |
+| Hide or show what the colors mean | **LEGEND** |
 | Take back a brush stroke, or do it again | **UNDO** and **REDO** |
 
 - **A light green line** means that the land stays because you lit something there with torches: a big cave, a stairway or a structure. Want it new anyway? Paint **RENEW** over it with Shift held down.
@@ -93,7 +94,7 @@ A small edge around each kept place stays too. **With Fresh, far bases are remov
 
 ![The same world with each level](docs/levels.png)
 
-The outline tells why land stays: green is the area around spawn, yellow is placed blocks, blue is play time, turquoise is a pet, light green is a place that you lit with torches. Dark stripes are places where no land exists yet. Each preview also saves these maps as pictures in `plugins/ChunkRefresh/`.
+The legend in the corner of the map explains the colors that are on it. The outline tells why land stays: green is the area around spawn, yellow is placed blocks, blue is play time, turquoise is a pet, light green is a place that you lit with torches. Dark stripes are places where no land exists yet. Each preview also saves these maps as pictures in `plugins/ChunkRefresh/`.
 
 ## Good to know
 
