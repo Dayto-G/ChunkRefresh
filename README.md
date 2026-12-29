@@ -11,7 +11,7 @@ New Minecraft versions add new land, but only in places where nobody has been ye
 
 **How to use it:**
 
-1. [Download it](https://github.com/Dayto-G/ChunkRefresh/releases/latest), put it in your `plugins` folder and restart the server.
+1. [Download it](https://github.com/Dayto-G/ChunkRefresh/releases) (the `.jar` file of the top version), put it in your `plugins` folder and restart the server.
 2. Type `/chunkrefresh preview`, and when it is done `/chunkrefresh map`. A big map appears in front of you.
 3. Look around, pick a level and press **CHOOSE**. Not sure? Take **Balanced**.
 4. Restart the server. When it stops by itself, start it once more. Done!
@@ -69,7 +69,7 @@ After `keep` or `unkeep`, run the preview again. After painting you do not have 
 
 ## Step by step
 
-1. [Download the latest JAR](https://github.com/Dayto-G/ChunkRefresh/releases/latest), put it in `plugins/` and restart.
+1. [Download the JAR](https://github.com/Dayto-G/ChunkRefresh/releases) of the top version, put it in `plugins/` and restart.
 2. Run `/chunkrefresh preview`. It changes nothing. It scans the world once and draws [a map](#the-map-in-the-game) for each of the three levels: careful, balanced and fresh.
 3. Run `/chunkrefresh map` and compare the levels. Red is removed, everything else stays. If something you want is red, [paint it](#painting) with **KEEP**.
 4. Press **CHOOSE** and then yes. You can also click a level in the chat, or type it, such as `/chunkrefresh confirm balanced`. It downloads Paper and saves the plan.
@@ -232,6 +232,7 @@ Minecraft 26.4 blends new chunks into older ones by itself: it smooths the heigh
 
 ## Good to know
 
+- A version marked **Pre-release** still has to be tested on a real server. The green **Latest** label means that it was tested and works. If there is no green one yet, they are all still being tested.
 - By default only Paper builds marked STABLE are installed. Until the new version has one, the preview works, but `confirm` asks you to agree first. To use the unfinished version anyway, add `unstable`: `/chunkrefresh confirm balanced unstable`. That counts for this one update. Set `allow-unstable: true` in `config.yml` to never be asked.
 - A preview is forgotten when the server restarts or the keep list changes. Run it again before you confirm.
 - If you type `confirm` yourself after painting over builds with Shift, it asks you to add `painted`.
@@ -247,7 +248,7 @@ Minecraft 26.4 blends new chunks into older ones by itself: it smooths the heigh
 
 With JDK 25+ and Maven 3.9+: `mvn clean verify`. The JAR is created in `target/`.
 
-To publish a release, update `RELEASE-NOTES.md` and raise the version in `pom.xml` on `main`. GitHub Actions builds and publishes it.
+To publish a release, update `RELEASE-NOTES.md` and raise the version in `pom.xml` on `main`. GitHub Actions builds it and publishes it as a pre-release. Once it is tested on a real server, open the release on GitHub, choose **Edit**, untick **Set as a pre-release**, tick **Set as the latest release** and save.
 
 ## Author
 

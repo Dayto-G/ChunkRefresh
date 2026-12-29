@@ -105,13 +105,14 @@ jobs:
           gh release create "$TAG" --draft --target "$GITHUB_SHA" \
             --title "ChunkRefresh $TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
 
-      - name: Attach verified files and publish
+      # Always a pre-release. It becomes a full release by hand, after testing on a real server.
+      - name: Attach verified files and publish as pre-release
         if: steps.existing.outputs.published != 'true'
         env:
           TAG: ${{ steps.version.outputs.tag }}
           JAR: ${{ steps.version.outputs.jar }}
         run: |
           gh release upload "$TAG" "$JAR" "$JAR.sha256" --clobber
-          gh release edit "$TAG" --draft=false --latest \
+          gh release edit "$TAG" --draft=false --prerelease \
             --notes-file "$RUNNER_TEMP/release-notes.md"
-          echo "Published [$TAG](https://github.com/$GH_REPO/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Published pre-release [$TAG](https://github.com/$GH_REPO/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
