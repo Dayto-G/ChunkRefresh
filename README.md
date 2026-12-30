@@ -4,6 +4,10 @@
 
 New Minecraft versions add new land, but only in places where nobody has been yet. ChunkRefresh **updates your Paper server** and **makes the land far from spawn new again**, without starting a new world.
 
+![The same cave before and after: stone in 26.3, ice in 26.4.1](docs/ice-cave.jpg)
+
+*The same spot in a test world, before and after a ChunkRefresh update. Night vision is on in both pictures.*
+
 - **Spawn stays**, and so can roads, houses, pets and portals farther away. You choose how much.
 - **Places you lit with many torches** can stay too: big caves, stairways and explored structures.
 - **You see it on a map first, in the game.** Red gets new land, the rest stays. You can paint what to keep or renew.
