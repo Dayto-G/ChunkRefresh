@@ -1,0 +1,33 @@
+name: Remove the old releases
+
+# Only runs when someone presses "Run workflow" on GitHub. Keeps 1.8.1, everything newer, and all version tags.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: chunkrefresh-release
+  cancel-in-progress: false
+
+jobs:
+  remove:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OLD: v1.0.0 v1.0.1 v1.1.0 v1.1.1 v1.2.0 v1.3.0 v1.4.0 v1.4.1 v1.4.2 v1.5.0 v1.5.1 v1.5.2 v1.6.0 v1.7.0 v1.7.1 v1.7.2 v1.8.0
+    steps:
+      - name: Remove every release before 1.8.1
+        run: |
+          set -euo pipefail
+          releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | "\(.id) \(.tag_name)"')
+          grep -q ' v1.8.1$' <<< "$releases"   # without the one to keep, remove nothing
+          while read -r id tag; do
+            case " $OLD " in *" $tag "*) ;; *) continue ;; esac
+            gh api -X DELETE "repos/$GH_REPO/releases/$id" --silent
+            echo "Removed release $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          done <<< "$releases"

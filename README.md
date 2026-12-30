@@ -11,7 +11,7 @@ New Minecraft versions add new land, but only in places where nobody has been ye
 
 **How to use it:**
 
-1. [Download it](https://github.com/Dayto-G/ChunkRefresh/releases) (the `.jar` file of the top version), put it in your `plugins` folder and restart the server.
+1. [Download it](https://github.com/Dayto-G/ChunkRefresh/releases/latest) (the `.jar` file), put it in your `plugins` folder and restart the server.
 2. Type `/chunkrefresh preview`, and when it is done `/chunkrefresh map`. A big map appears in front of you.
 3. Pick a level and press **CHOOSE**. Not sure? Take **Balanced**.
 4. Press **Yes, restart now**. Players get a 30 second warning, and the server does the rest by itself. When you are back, the chat tells you whether it worked. Done!
