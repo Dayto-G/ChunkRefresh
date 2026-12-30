@@ -14,6 +14,8 @@ New Minecraft versions add new biomes, such as the ice caves in 26.4, but only i
 - **Your world gets smaller too.** Old chunks are trimmed, and only come back as new land when someone goes there.
 - **A backup is made first**, so you can undo the update. You then lose what players did since.
 
+**Already on 26.4.1, but still on your old world?** Then your server is new, but your map isn't: land explored in an older version doesn't get the new biomes by itself. ChunkRefresh **updates your map to match your version**. Only want to refresh the map? Set `update-paper: false` in `plugins/ChunkRefresh/config.yml`, and your Paper version stays as it is.
+
 **How to use it:**
 
 1. [Download it](https://github.com/Dayto-G/ChunkRefresh/releases/latest) (the `.jar` file), put it in your `plugins` folder and restart the server.
