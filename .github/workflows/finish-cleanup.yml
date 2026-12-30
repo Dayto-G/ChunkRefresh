@@ -55,9 +55,9 @@ jobs:
         run: |
           set -euo pipefail
           runs=$(gh api --paginate "repos/$GH_REPO/actions/runs?per_page=100" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
+          main=$(gh api --paginate "repos/$GH_REPO/commits?sha=main&per_page=100" --jq '.[].sha')
           while read -r id commit; do
-            on_main=$(gh api "repos/$GH_REPO/compare/$commit...main" --jq '.status == "ahead" or .status == "identical"' || echo false)
-            [ "$on_main" = false ] || continue
+            if grep -qx "$commit" <<< "$main"; then continue; fi
             gh api -X DELETE "repos/$GH_REPO/actions/runs/$id" --silent
             echo "Deleted build log $id" | tee -a "$GITHUB_STEP_SUMMARY"
           done <<< "$runs"
