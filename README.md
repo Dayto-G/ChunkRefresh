@@ -53,12 +53,12 @@ For server operators, or anyone with the permission `chunkrefresh.use`. In the c
 
 ### On the map
 
-Your crosshair is the mouse. Right click presses a button.
+Your crosshair is the mouse. Click to press a button. **To paint, hold right click**: the map also says so when you pick a brush. Left click does not paint.
 
 | I want to... | Do this |
 | --- | --- |
 | Zoom | Mouse wheel, or **-** and **+** |
-| Move the map, or go back to me | Click a place, or press **ME** |
+| Move the map, or go back to me | **MOVE**, then click a place, or press **ME** |
 | Keep land | **KEEP**, then hold right click over it |
 | Get new land | **RENEW**, then hold right click over it |
 | Wipe my paint off | **RESET** and hold right click, or **CLEAR ALL** |

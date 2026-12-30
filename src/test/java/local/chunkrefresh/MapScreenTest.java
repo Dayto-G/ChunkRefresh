@@ -134,6 +134,25 @@ final class MapScreenTest {
         for (Kind k : Kind.values()) assertTrue(k.brief.length() <= 16, k.brief);
     }
 
+    @Test void aBrushSaysHowToPaintUntilItIsUsed() {
+        MapScreen s = screen();
+        s.painted(Map.of(), true, false, false);
+        int[] plain = s.draw();
+        s.tool(MapScreen.Tool.RENEW);
+        assertFalse(sameLand(plain, s.draw()));
+        s.brushTo(200, 200, false);
+        assertTrue(sameLand(plain, s.draw()));
+        s.tool(MapScreen.Tool.KEEP);
+        assertFalse(sameLand(plain, s.draw()), "again for the next brush");
+        s.painted(Map.of(), false, false, false);
+        assertTrue(sameLand(plain, s.draw()), "nothing to paint");
+    }
+
+    private static boolean sameLand(int[] a, int[] b) {
+        for (int i = 0; i < a.length; i++) if (i % MapScreen.WIDTH < MapScreen.MAP && a[i] != b[i]) return false;
+        return true;
+    }
+
     @Test void everyButtonIsOnThePanelAndSeparate() {
         MapScreen s = screen();
         for (int y = 0; y < MapScreen.HEIGHT; y++)

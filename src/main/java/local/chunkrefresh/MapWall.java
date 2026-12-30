@@ -388,7 +388,10 @@ final class MapWall implements Listener {
         if (wall == null) return;
         e.setCancelled(true);
         int[] at = wall.aim = aim(wall);
-        if (at != null && wall.player == e.getPlayer()) click(wall, at);
+        if (at == null || wall.player != e.getPlayer()) return;
+        // Many people try this to paint. Moving the map would only confuse them.
+        if (wall.screen.canBrush() && wall.screen.onLand(at[0], at[1])) hint(wall, "Hold RIGHT click to paint. To move the map, press MOVE first");
+        else click(wall, at);
     }
 
     @EventHandler(ignoreCancelled = true)

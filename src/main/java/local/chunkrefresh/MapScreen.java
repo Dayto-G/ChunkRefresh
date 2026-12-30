@@ -55,6 +55,8 @@ final class MapScreen {
     private boolean stripes;
     /** How far the legend reaches, from the lower left corner of the map. */
     private int legendWidth, legendHeight;
+    /** Whether the brush painted since it was picked. Until then the map says how to do that. */
+    private boolean brushUsed;
     /** The chunk where the brush was last, {x, z}, or null if it is not painting. */
     private int[] brushWas;
 
@@ -117,7 +119,13 @@ final class MapScreen {
 
     Tool tool() { return tool; }
 
-    void tool(Tool t) { tool = t; }
+    void tool(Tool t) {
+        tool = t;
+        brushUsed = false;
+    }
+
+    /** Whether a brush is picked that can paint now. */
+    boolean canBrush() { return tool != Tool.MOVE && canPaint; }
 
     int brush() { return BRUSHES[brush]; }
 
@@ -191,6 +199,7 @@ final class MapScreen {
      * @param goOn whether the brush was already painting; otherwise it starts here
      */
     Set<Long> brushTo(int px, int py, boolean goOn) {
+        brushUsed = true;
         int cx = blockX(px) >> 4, cz = blockZ(py) >> 4;
         int[] from = goOn && brushWas != null ? brushWas : new int[] {cx, cz};
         brushWas = new int[] {cx, cz};
@@ -249,10 +258,18 @@ final class MapScreen {
         String chunks = String.valueOf(brush());
         text(out, chunks, MAP + 64 - chunks.length() * 6, size.y + 3, WHITE);
         if (legend) drawLegend(out);
+        if (canBrush() && !brushUsed) drawBrushHelp(out);
         long[] n = counts();
         text(out, n[0] + " NEW", MAP + 6, HEIGHT - 94, 0xff6b5c);
         text(out, n[1] + " STAY", MAP + 6, HEIGHT - 76, 0x5fd08a);
         return out;
+    }
+
+    private void drawBrushHelp(int[] out) {
+        String help = "HOLD RIGHT CLICK TO " + tool;
+        int width = help.length() * 12 + 18, x = (MAP - width) / 2, y = 28;
+        fill(out, x, y, width, 26, WHITE);
+        text(out, help, x + 10, y + 6, DARK);
     }
 
     /** Only the colors that are on the map somewhere, so that it covers little land. */
@@ -372,7 +389,7 @@ final class MapScreen {
 
     /** Adds the outline of the brush to a copy of a picture. */
     int[] withBrush(int[] picture, int px, int py) {
-        if (tool == Tool.MOVE || !canPaint || !onLand(px, py)) return picture;
+        if (!canBrush() || !onLand(px, py)) return picture;
         int[] out = picture.clone();
         int x0 = left() >> 4, z0 = top() >> 4;
         Set<Long> under = Set.copyOf(brushAt(px, py));
@@ -404,9 +421,9 @@ final class MapScreen {
                 case ME -> "Go to where you stand";
                 case TOOL -> switch (Tool.valueOf(b.value)) {
                     case MOVE -> "Move: click a place to put it in the middle";
-                    case KEEP -> "Keep brush: this land stays. Hold right click to paint";
-                    case RENEW -> "Renew brush: this land becomes new, also builds and lit places";
-                    case RESET -> "Reset brush: takes your paint away";
+                    case KEEP -> "Keep brush: hold right click on the map. That land stays";
+                    case RENEW -> "Renew brush: hold right click on the map. That land becomes new, also builds and lit places";
+                    case RESET -> "Reset brush: hold right click on the map. That takes your paint away";
                 };
                 case SMALLER -> "Smaller brush. Now " + brush() + " chunks wide";
                 case LARGER -> "Larger brush. Now " + brush() + " chunks wide";
