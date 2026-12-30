@@ -1,8 +1,8 @@
-# ChunkRefresh
+# ChunkRefresh: reset old chunks on your Paper server
 
 ## In short
 
-New Minecraft versions add new land, but only in places where nobody has been yet. ChunkRefresh **updates your Paper server** and **makes the land far from spawn new again**, without starting a new world.
+New Minecraft versions add new biomes, such as the ice caves in 26.4, but only in places where nobody has been yet. ChunkRefresh is a Paper plugin that **updates your Minecraft server** and **regenerates the old chunks far from spawn**, so the new biomes appear there too. You keep your world.
 
 ![The same cave before and after: stone in 26.3, ice in 26.4.1](docs/ice-cave.jpg)
 
@@ -11,6 +11,7 @@ New Minecraft versions add new land, but only in places where nobody has been ye
 - **Spawn stays**, and so can roads, houses, pets and portals farther away. You choose how much.
 - **Places you lit with many torches** can stay too: big caves, stairways and explored structures.
 - **You see it on a map first, in the game.** Red gets new land, the rest stays. You can paint what to keep or renew.
+- **Your world gets smaller too.** Old chunks are trimmed, and only come back as new land when someone goes there.
 - **A backup is made first**, so you can undo the update. You then lose what players did since.
 
 **How to use it:**
