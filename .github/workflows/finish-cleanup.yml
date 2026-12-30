@@ -22,14 +22,21 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
       - name: Point the version tags to the cleaned commits
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          failed=0
           while read -r tag commit; do
-            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$commit" -F force=true --silent
-            id=$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq .id)
-            gh api -X PATCH "repos/$GH_REPO/releases/$id" -f target_commitish="$commit" -f make_latest=legacy --silent
-            echo "$tag is now at ${commit:0:7}" | tee -a "$GITHUB_STEP_SUMMARY"
+            if git push --force origin "$commit:refs/tags/$tag" || gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$commit" -F force=true --silent; then
+              echo "$tag is now at ${commit:0:7}" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$tag could NOT be moved" | tee -a "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
           done <<'TAGS'
           v1.0.0 a2d9b88d050b8322e323f0c450e7ebfb89e3eb03
           v1.0.1 1b16adcefa22adbb3865a6bdf82e9bd2c1f4a02a
@@ -50,8 +57,10 @@ jobs:
           v1.8.0 2593997a297c527ce41329d01b10d70d91a1d08b
           v1.8.1 f3094aea66e417704f82d1ff948bd7d605716746
           TAGS
+          exit $failed
 
       - name: Delete the build logs of the old commits
+        if: always()
         run: |
           set -euo pipefail
           runs=$(gh api --paginate "repos/$GH_REPO/actions/runs?per_page=100" --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
