@@ -66,15 +66,15 @@ Your crosshair is the mouse. Right click presses a button.
 | Hide or show what the colors mean | **LEGEND** |
 | Take back a brush stroke, or do it again | **UNDO** and **REDO** |
 
-- **A light green line** means that the land stays because you lit something there with torches: a big cave, a stairway or a structure. Want it new anyway? Paint **RENEW** over it with Shift held down.
+- **A light green line** means that the land stays because you lit something there with torches: a big cave, a stairway or a structure. Want it new anyway? Paint **RENEW** over it.
 - **No spoilers:** the map does not mark structures that nobody explored. You see the land from above, so a village can be visible, just as on any map.
-- **RENEW skips** builds, places lit with torches, portals, pets, your protected places and the area around spawn. **Hold Shift** to renew those too. You then get a warning before you choose.
+- **RENEW renews everything you paint**, also builds, places lit with torches, portals, pets, your protected places and the area around spawn. You get a warning while painting and again before you choose. **UNDO** takes it back. Only the places where players log out or respawn always stay.
 - **UNDO on the map** only takes back a brush stroke. The command `/chunkrefresh undo` puts the whole server back.
 - Your paint is saved until the update is done. What you paint after choosing only counts if you preview and choose again.
 
 ## The three levels
 
-The area around spawn always stays: 1000 blocks, unless you give another number. The level decides what stays **outside** it. "Removed" means that the game makes that land again when someone goes there.
+The area around spawn stays, unless you paint **RENEW** over it: 1000 blocks, or another number that you give. The level decides what stays **outside** it. "Removed" means that the game makes that land again when someone goes there.
 
 | Outside the radius | Careful | Balanced | Fresh |
 | --- | --- | --- | --- |

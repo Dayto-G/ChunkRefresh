@@ -405,7 +405,7 @@ final class MapScreen {
                 case TOOL -> switch (Tool.valueOf(b.value)) {
                     case MOVE -> "Move: click a place to put it in the middle";
                     case KEEP -> "Keep brush: this land stays. Hold right click to paint";
-                    case RENEW -> "Renew brush: this land becomes new. Hold Shift to renew builds and lit places too";
+                    case RENEW -> "Renew brush: this land becomes new, also builds and lit places";
                     case RESET -> "Reset brush: takes your paint away";
                 };
                 case SMALLER -> "Smaller brush. Now " + brush() + " chunks wide";

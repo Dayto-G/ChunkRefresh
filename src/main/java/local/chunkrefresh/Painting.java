@@ -13,8 +13,9 @@ import java.util.stream.Collectors;
 /** Chunks that people marked by hand on the map in the game, with undo and redo. Safe to use from several threads. */
 final class Painting {
     /**
-     * KEEP: stays, whatever the level says. RENEW: goes, but not if there is something of a player in the chunk itself, or
-     * if it is within the radius or the keep list. RENEW_ALL: goes even then, except where players log in or respawn.
+     * KEEP: stays, whatever the level says. RENEW: goes, but not if there turns out to be something of a player in the chunk
+     * itself, or if it is within the radius or the keep list. RENEW_ALL: goes even then, except where players log in or
+     * respawn. The renew brush gives this to chunks where someone could see that when they painted.
      */
     enum Mark { KEEP, RENEW, RENEW_ALL }
 

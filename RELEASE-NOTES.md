@@ -1,7 +1,7 @@
-**Works the same as 1.7.1. Only the code inside is tidied up**, so that it is easier to read and to improve later. You don't need this version to do a preview, an update or an undo.
+**The RENEW brush on the map no longer needs Shift.** Everything you paint with it becomes new land, also builds, places lit with torches, portals, pets, your protected places and the area around spawn.
 
-- Checked against 1.7.1: the same chunks stay, the pictures are the same, and the commands and the map in the game do the same.
-- One tiny difference: some typing mistakes in the `map` command now get a different hint.
+- **You still get a warning.** The map says so while you paint over such a place, and asks once more when you choose. **UNDO** takes a brush stroke back.
+- **Always safe:** the places where players log out or respawn.
 
 **Coming from 1.7.0 or older?** 1.7.1 added [a legend on the map](https://github.com/Dayto-G/ChunkRefresh/releases/tag/v1.7.1), and 1.7.0 made Balanced keep [big caves, dug stairways and explored structures](https://github.com/Dayto-G/ChunkRefresh/releases/tag/v1.7.0) that you lit with many torches.
 

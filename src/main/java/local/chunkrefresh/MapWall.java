@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -471,21 +472,28 @@ final class MapWall implements Listener {
     private void paint(Wall wall, int[] at, boolean held) {
         if (!host.canConfirm()) { hint(wall, "This preview is no longer valid. Run /chunkrefresh preview again to paint"); return; }
         MapScreen screen = wall.screen;
-        boolean goOn = held && !wall.releasedBrush, all = wall.player.isSneaking();
+        boolean goOn = held && !wall.releasedBrush;
         wall.releasedBrush = false;
         Set<Long> chunks = screen.brushTo(at[0], at[1], goOn);
         chunks.removeIf(k -> !screen.saved(k));
-        Painting.Mark mark = switch (screen.tool()) {
-            case KEEP -> Painting.Mark.KEEP;
-            case RENEW -> all ? Painting.Mark.RENEW_ALL : Painting.Mark.RENEW;
-            default -> null;
-        };
-        if (mark == Painting.Mark.RENEW) {
-            Selection s = screen.selection();
-            if (chunks.removeIf(k -> s.guarded(Chunks.x(k), Chunks.z(k))))
-                hint(wall, "Skipped builds, places lit with torches and protected land. Hold Shift to renew those too");
-        }
         if (!goOn && painter == wall) painter = null;
+        switch (screen.tool()) {
+            case KEEP -> mark(wall, chunks, Painting.Mark.KEEP);
+            case RENEW -> renew(wall, chunks);
+            default -> mark(wall, chunks, null);
+        }
+    }
+
+    /** What is guarded gets a mark of its own, so that a build that is not there yet stays safe. */
+    private void renew(Wall wall, Set<Long> chunks) {
+        Selection s = wall.screen.selection();
+        Map<Boolean, List<Long>> byGuarded = chunks.stream().collect(Collectors.partitioningBy(k -> s.guarded(Chunks.x(k), Chunks.z(k))));
+        mark(wall, byGuarded.get(false), Painting.Mark.RENEW);
+        mark(wall, byGuarded.get(true), Painting.Mark.RENEW_ALL);
+        if (!byGuarded.get(true).isEmpty()) hint(wall, "Careful: this also renews builds, lit places or protected land. UNDO takes it back");
+    }
+
+    private void mark(Wall wall, Collection<Long> chunks, Painting.Mark mark) {
         if (!host.painting().paint(chunks, mark, painter != wall)) return;   // the first change still has to start a stroke of its own
         painter = wall;
         painted();
