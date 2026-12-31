@@ -8,6 +8,10 @@ New Minecraft versions add new biomes, such as the ice caves in 26.4, but only i
 
 *The same spot in a test world, before and after a ChunkRefresh update. Night vision is on in both pictures.*
 
+**See it in one minute:**
+
+[![Watch the ChunkRefresh video on YouTube: new biomes in an old world](docs/video.jpg)](https://www.youtube.com/watch?v=lTbaMpOJsKU)
+
 - **Spawn stays**, and so can roads, houses, pets and portals farther away. You choose how much.
 - **Places you lit with many torches** can stay too: big caves, stairways and explored structures.
 - **You see it on a map first, in the game.** Red gets new land, the rest stays. You can paint what to keep or renew.
