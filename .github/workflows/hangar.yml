@@ -1,0 +1,53 @@
+name: Upload to Hangar
+
+on:
+  # Runs when a release becomes a full release, so pre-releases never reach Hangar.
+  release:
+    types: [released]
+  # Started by hand, it only checks the API key and uploads nothing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chunkrefresh-hangar
+  cancel-in-progress: false
+
+jobs:
+  hangar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HANGAR_PROJECT: ChunkRefresh
+      # The Paper versions that Hangar shows for a new upload. Add a version once it is tested.
+      PAPER_VERSIONS: 26.3 26.4 26.4.1
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the released JAR and its notes
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mkdir release && cd release
+          gh release download "$TAG" --pattern "ChunkRefresh-${TAG#v}.jar*"
+          sha256sum --check "ChunkRefresh-${TAG#v}.jar.sha256"
+          gh release view "$TAG" --json body --jq .body > notes.md
+
+      - name: Check the API key
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          HANGAR_API_TOKEN: ${{ secrets.HANGAR_API_TOKEN }}
+        run: .github/scripts/hangar.sh check-key
+
+      - name: Upload to Hangar
+        if: github.event_name == 'release'
+        env:
+          HANGAR_API_TOKEN: ${{ secrets.HANGAR_API_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: .github/scripts/hangar.sh upload "release/ChunkRefresh-${TAG#v}.jar" release/notes.md

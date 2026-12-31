@@ -217,6 +217,8 @@ With JDK 25+ and Maven 3.9+, run `mvn clean verify`. The JAR is created in `targ
 
 To publish, update `RELEASE-NOTES.md` and raise the version in `pom.xml` on `main`. GitHub Actions publishes it as a pre-release. Once it is tested, edit the release on GitHub, untick **Set as a pre-release** and tick **Set as the latest release**.
 
+That last step also uploads the JAR and its notes to [Hangar](https://hangar.papermc.io/Dayto-G/ChunkRefresh). It needs the repository secret `HANGAR_API_TOKEN`: a Hangar API key with the `create_version` permission. To check the key without uploading anything, run **Upload to Hangar** by hand on the **Actions** tab. The Paper versions shown on Hangar are listed in `.github/workflows/hangar.yml`.
+
 </details>
 
 Made by [Dayto-G](https://github.com/Dayto-G), who also makes [Spawnerino](https://github.com/Dayto-G/Spawnerino).
