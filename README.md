@@ -1,10 +1,10 @@
-# ChunkRefresh: reset old chunks on your Paper server
+# ChunkRefresh: Minecraft Paper plugin to regenerate old chunks
 
 ## In short
 
 New Minecraft versions add new biomes, such as the ice caves in 26.4, but only in places where nobody has been yet. ChunkRefresh is a Paper plugin that **updates your Minecraft server** and **regenerates the old chunks far from spawn**, so the new biomes appear there too. You keep your world.
 
-![The same cave before and after: stone in 26.3, ice in 26.4.1](docs/ice-cave.jpg)
+![The same Minecraft cave before and after regenerating old chunks: stone in 26.3, an ice cave in 26.4.1](docs/ice-cave.jpg)
 
 *The same spot in a test world, before and after a ChunkRefresh update. Night vision is on in both pictures.*
 
@@ -25,7 +25,7 @@ New Minecraft versions add new biomes, such as the ice caves in 26.4, but only i
 
 **Not happy with it?** Type `/chunkrefresh undo` and press **Undo and restart now**.
 
-![The map as a player sees it](docs/map-in-game.png)
+![The in-game map that shows which Minecraft chunks are kept and which are regenerated](docs/map-in-game.png)
 
 *A test world. The white box is painted to stay, the orange box to be renewed.*
 
@@ -114,6 +114,20 @@ The legend in the corner of the map explains the colors that are on it. The outl
 - **After a server restart**, run the preview again before you choose.
 - **Old and new land** are blended by Minecraft 26.4 itself. Some caves, trees and structures can still be cut off at the edge.
 - **Pre-release** means that a version still has to be tested on a real server. The green **Latest** label means that it was tested and works.
+
+## Common questions
+
+### How do I get new biomes in an existing Minecraft world?
+
+Land that was already explored keeps its old biomes after an update. You can travel to places where nobody has been, or regenerate the old chunks. ChunkRefresh does the second: it removes old chunks far from spawn, and the game makes them again with the new biomes.
+
+### Can I reset chunks without losing my base?
+
+Yes. The area around spawn stays, and you can protect other places with `/chunkrefresh keep` or on the map. Check the map before you choose, because not every build can be recognised.
+
+### Does it work on Spigot or Fabric?
+
+No, it is made for Paper 26.3 or newer.
 
 ## More details
 
