@@ -181,8 +181,8 @@ final class MapScreen {
     int[] area() { return new int[] {left() >> 4, top() >> 4, blockX(MAP - 1) >> 4, blockZ(HEIGHT - 1) >> 4}; }
 
     /** The chunks under the brush, whether saved or not. */
-    List<Long> brushAt(int px, int py) {
-        List<Long> out = new ArrayList<>();
+    Set<Long> brushAt(int px, int py) {
+        Set<Long> out = new HashSet<>();
         brush(blockX(px) >> 4, blockZ(py) >> 4, out);
         return out;
     }
@@ -190,7 +190,16 @@ final class MapScreen {
     private void brush(int cx, int cz, Collection<Long> out) {
         int r = brush() / 2;
         for (int dx = -r; dx <= r; dx++)
-            for (int dz = -r; dz <= r; dz++) if (dx * dx + dz * dz <= r * r + r) out.add(Chunks.key(cx + dx, cz + dz));
+            for (int dz = -r; dz <= r; dz++) if (dx * dx + dz * dz <= r * r + r) addPixel(cx + dx, cz + dz, out);
+    }
+
+    /** How many chunks wide a pixel is, or 1 if a chunk is at least a pixel. */
+    private int chunksPerPixel() { return Math.max(1, blocksPerPixel / 16); }
+
+    /** Adds all chunks that share a pixel with this one. Painting a part of them would look as if it were all of them. */
+    private void addPixel(int cx, int cz, Collection<Long> out) {
+        int step = chunksPerPixel(), x = Math.floorDiv(cx, step) * step, z = Math.floorDiv(cz, step) * step;
+        for (int i = 0; i < step * step; i++) out.add(Chunks.key(x + i % step, z + i / step));
     }
 
     /**
@@ -200,14 +209,14 @@ final class MapScreen {
      */
     Set<Long> brushTo(int px, int py, boolean goOn) {
         brushUsed = true;
-        int cx = blockX(px) >> 4, cz = blockZ(py) >> 4;
+        int step = chunksPerPixel(), cx = Math.floorDiv(blockX(px) >> 4, step), cz = Math.floorDiv(blockZ(py) >> 4, step);
         int[] from = goOn && brushWas != null ? brushWas : new int[] {cx, cz};
         brushWas = new int[] {cx, cz};
         int steps = Math.max(1, Math.max(Math.abs(cx - from[0]), Math.abs(cz - from[1])));
         Set<Long> out = new HashSet<>();
         for (int i = 0; i <= steps; i++) {
             int x = from[0] + Math.round((cx - from[0]) * i / (float) steps), z = from[1] + Math.round((cz - from[1]) * i / (float) steps);
-            brush(x, z, out);
+            brush(x * step, z * step, out);
         }
         return out;
     }
@@ -346,7 +355,7 @@ final class MapScreen {
 
     /** With several chunks in a pixel, one that stays goes first, or small bases would vanish. */
     private void drawFar(int[] out, Selection s) {
-        int step = blocksPerPixel / 16;
+        int step = chunksPerPixel();
         for (int py = 0; py < HEIGHT; py++)
             for (int px = 0; px < MAP; px++) {
                 int cx = blockX(px) >> 4, cz = blockZ(py) >> 4;
@@ -397,7 +406,7 @@ final class MapScreen {
         if (!canBrush() || !onLand(px, py)) return picture;
         int[] out = picture.clone();
         int x0 = left() >> 4, z0 = top() >> 4;
-        Set<Long> under = Set.copyOf(brushAt(px, py));
+        Set<Long> under = brushAt(px, py);
         if (blocksPerPixel >= 16) {
             for (long k : under) onLand(out, (Chunks.x(k) - x0) * 16 / blocksPerPixel, (Chunks.z(k) - z0) * 16 / blocksPerPixel, WHITE);
             return out;

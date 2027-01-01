@@ -1,18 +1,23 @@
-**Fixed in 1.10.3,** after three big bug checks of everything:
+**Fixed in 1.10.3,** after four big bug checks of everything:
 
 **What stays and what goes**
 
 - **Very old bases are no longer removed.** Land where players were before Minecraft 1.18, and where nobody came since, looked empty to the plugin. It now stays.
 - **Roads and stairways are no longer cut off at the edge of the radius** because the rest of them is inside it.
-- **Houses with a cobblestone floor** are no longer mistaken for a dungeon.
+- **Houses with a cobblestone floor** are no longer mistaken for a dungeon, also if there is a real one deep below.
+- **Shulker boxes without a color** are now kept, like the ones with a color.
+- **The brushes on the map now paint everything you see,** also when you are zoomed out far. Before, KEEP could color a whole dot while it kept only a part of it.
 - **Small things next to a base** where you played for hours are kept too, just as next to other builds.
-- **Kept now too:** happy ghasts with a harness, foxes that trust a player, saddled skeleton horses and camel husks, chest boats and saddled or leashed mobs that were saved by an older Minecraft version.
+- **Kept now too:** happy ghasts with a harness, trader llamas that you tied to a fence, foxes that trust a player, saddled skeleton horses and camel husks, chest boats and saddled or leashed mobs that were saved by an older Minecraft version.
 - **Unexplored structures in very old land** are renewed like the rest, and the map no longer gives them away.
 - With your own numbers in `config.yml`, land that cannot be read always stays, just as the preview says.
 
 **Backups and undo**
 
 - **The backup is never empty any more.** That happened if the folder of an older backup stood directly in the server folder. The update now also checks the backup before it removes anything.
+- **An update that stopped halfway keeps exactly what the preview showed** when it goes on. Before, it could remove a road next to a build that was already gone.
+- **Undo checks that the backup has land in it** before it changes anything.
+- **With `update-paper: false`, an undo no longer changes Paper either.** You put the old version back yourself, as the README says.
 - **Undo leaves files behind a new link to a folder alone,** and a server that starts through a link, such as `paper.jar`, still starts afterwards.
 - **Undo brings back the old plugins at once.** Before, newer plugins could run one time on the old data.
 - **Undo no longer gets stuck** if a file became a folder since the backup, or the other way round, or if Docker mounts a single file.
@@ -24,6 +29,7 @@
 **Messages**
 
 - After you have chosen, the map tells you that painting no longer changes anything. To change it, use `/chunkrefresh cancel` first.
+- The README has better steps for putting a backup back by hand.
 - Clearer messages when something stops halfway, when you start the server yourself, and when `keep.yml` has a mistake in it.
 
 **Fixed in 1.10.2:**

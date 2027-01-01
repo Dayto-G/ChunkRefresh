@@ -370,11 +370,11 @@ final class Chunks {
 
     /**
      * The play time of a chunk in ticks, or null if it does not have one. Chunks that no game since 1.18 loaded keep everything
-     * in "Level". What players built in those cannot be seen here, so a visited one counts as unreadable.
+     * in "Level". What players built in those cannot be seen here, so one counts as unreadable unless it says that nobody was there.
      */
     static Number readPlayTime(RandomAccessFile f, int loc, Path dir, int cx, int cz) throws IOException {
         Map<String, Object> chunk = readChunk(f, loc, dir, cx, cz, Set.of("InhabitedTime", "Level"));
-        if (chunk.get("Level") instanceof Map<?, ?> old && old.get("InhabitedTime") instanceof Long t && t > 0)
+        if (chunk.get("Level") instanceof Map<?, ?> old && !Long.valueOf(0).equals(old.get("InhabitedTime")))
             throw new IOException("saved before Minecraft 1.18");
         return chunk.get("InhabitedTime") instanceof Number n ? n : null;
     }

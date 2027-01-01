@@ -18,7 +18,7 @@ final class UndoCommand {
     /**
      * What going back to a backup involves.
      *
-     * @param bringsPaper whether the backup holds the jar that starts this server
+     * @param bringsPaper whether the undo puts the old Paper back: the backup holds the jar that starts this server, and update-paper is on
      * @param restarts    whether the server can do it all by itself
      */
     private record Way(boolean bringsPaper, boolean restarts) {}
@@ -26,7 +26,7 @@ final class UndoCommand {
     private Way way(Backups.Backup to) {
         boolean bringsPaper;
         try {
-            bringsPaper = Files.isRegularFile(to.folder().resolve(ChunkRefresh.runningJar(ChunkRefresh.serverFolder())));
+            bringsPaper = PaperChoice.allowed(plugin) && Files.isRegularFile(to.folder().resolve(ChunkRefresh.runningJar(ChunkRefresh.serverFolder())));
         } catch (IOException e) {
             bringsPaper = false;   // started from somewhere else, such as by Docker
         }

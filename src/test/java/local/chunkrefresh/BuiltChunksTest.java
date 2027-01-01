@@ -59,6 +59,20 @@ final class BuiltChunksTest {
         assertEquals(PlacedBlocks.Found.NOTHING, chest("minecraft:cobblestone", 1, chest));
     }
 
+    @Test void mossFarBelowDoesNotMakeADungeon() {
+        long[] house = new long[256], cave = new long[256];
+        house[16 + 2] = 1L << 3 * 4;    // the chest, with the floor under it
+        house[2] = 2L << 3 * 4;
+        cave[2] = 3L << 3 * 4;
+        List<String> palette = List.of("minecraft:air", "minecraft:chest", "minecraft:cobblestone", "minecraft:mossy_cobblestone");
+        for (int depth : new int[] {4, 0}) {
+            Map<String, Object> chunk = Map.of("sections", List.of(Map.of("Y", (byte) 4, "block_states", Map.of("palette", palette, "data", house)),
+                Map.of("Y", (byte) (depth - 1), "block_states", Map.of("palette", palette, "data", cave))));
+            assertEquals(PlacedBlocks.Found.PLACED, new PlacedBlocks(new Structures(folder)).look(chunk, 0, 0, true, Rules.Builds.CLEAR).found());
+        }
+        assertTrue(PlacedBlocks.isTypical("minecraft:shulker_box"));
+    }
+
     /** A chest at x 3, z 2 and the second height of a section, with the given block under it. */
     private PlacedBlocks.Found chest(String floor, int sectionY, Map<String, Object> blockEntity) {
         long[] data = new long[256];
@@ -233,6 +247,8 @@ final class BuiltChunksTest {
         assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:happy_ghast", "equipment", Map.of("body", Map.of()))));
         assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:camel_husk", "equipment", Map.of("saddle", Map.of()))));
         assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:fox", "Trusted", List.of(new int[4]))));
+        assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:trader_llama", "leash", new int[3])));
+        assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:trader_llama", "leash", Map.of("UUID", new int[4]))));
         assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:fox", "Trusted", List.of())));
         assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:camel", "Tame", 1)));
         assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:arrow", "Owner", 1)));

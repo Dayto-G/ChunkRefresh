@@ -204,7 +204,12 @@ ChunkRefresh, its settings and your protected places stay as they are.
 
 **Made a new link to a folder since the update?** The undo removes the link, and leaves the files behind it alone.
 
-**If the server does not start at all:** stop it and replace its files with those in `update-backups/<date>/`. Delete `plugins/ChunkRefresh/pending.properties` before you start it, or a backup from version 1.3 or older starts the update again.
+**If the server does not start at all,** put the backup back by hand:
+
+1. Stop the server. Move everything in the server folder to another folder, also `update-backups`. Do not delete it.
+2. Copy everything from `update-backups/<date>/`, which you just moved, into the empty server folder.
+3. If they are there, delete `pending.properties` and `undo.properties` in `plugins/ChunkRefresh`. Otherwise an update or undo can start again.
+4. Start the server. If all is well, move `update-backups` back.
 
 </details>
 

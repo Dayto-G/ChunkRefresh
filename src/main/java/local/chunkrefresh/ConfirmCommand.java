@@ -106,8 +106,8 @@ final class ConfirmCommand {
             to.sendMessage("Downloading " + build.label() + "...");
             plan = paper.addTo(plan, plugin);
         }
+        backups.announceCleanUp(to, plan);   // first, because nothing may be planned if this fails
         plan.save(Plan.file(plugin.getDataPath()));
-        backups.announceCleanUp(to, plan);
         plugin.planned(to, "The update is planned, with level " + level + ".", SelfStart.possible(plugin.getDataPath()) && !agreed.contains(LATER));
     }
 

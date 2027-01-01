@@ -98,12 +98,14 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
                 PendingUpdate.waitUntilUnused(undo.world, log);
                 if (!Files.isDirectory(undo.backup.resolve(server.relativize(undo.world))))
                     throw new IOException("the backup is gone or has no world: " + undo.backup);
+                Chunks.findOverworld(undo.backup.resolve(server.relativize(undo.world)));   // or all land would go
                 Backups.deleteUnfinished(undo.backups, Backups.unfinishedNote(dataFolder));   // an interrupted start left it, and it takes room
                 checkSpace(server, undo.backup, undo.backups);
                 undo = undo.withSavedPresent(Backups.make(server, undo.backups, "-before-undo",
                     Backups.unfinishedNote(dataFolder), Set.of(file.toAbsolutePath()), log));
                 undo.save(file);
             } else {
+                PendingUpdate.waitUntilUnused(undo.world, log);
                 PendingUpdate.checkNotPlayedSince(server, undo.world, List.of(Path.of(undo.savedPresent), undo.backup));
             }
         } catch (IOException | RuntimeException e) {

@@ -192,15 +192,17 @@ final class ChunkReader implements AutoCloseable {
         return found;
     }
 
-    /** What a chunk from before Minecraft 1.18 has in "Level". */
+    /** What a chunk from before Minecraft 1.18 has in "Level". Only a play time of 0 tells that nobody was there. */
     private void walkOld() throws IOException {
+        boolean unvisited = false;
         for (int type; (type = next()) != 0; ) {
             int name = at;
             text();
             int value = at;
             skip(type);
-            if (type == 4 && is(name, TIME) && longAt(value) > 0) throw new IOException("handled by the full reader");
+            if (type == 4 && is(name, TIME)) unvisited = longAt(value) == 0;
         }
+        if (!unvisited) throw new IOException("handled by the full reader");
     }
 
     private void walkSection() throws IOException {

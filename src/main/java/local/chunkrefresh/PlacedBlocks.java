@@ -23,12 +23,13 @@ final class PlacedBlocks {
         "smoker", "barrel", "hopper", "dropper", "dispenser", "piston", "sticky_piston", "observer", "repeater", "comparator",
         "redstone_wire", "lever", "redstone_lamp", "glass", "tinted_glass", "bricks", "smooth_stone", "stone_bricks", "bookshelf",
         "campfire", "soul_campfire", "farmland", "enchanting_table", "anvil", "beacon", "iron_bars", "composter", "lectern", "cobblestone",
-        "chest", "trapped_chest", "ender_chest");
+        "chest", "trapped_chest", "ender_chest", "shulker_box");
     private static final Pattern PLACED_ENDING = Pattern.compile(".*(torch|lantern|rail|_planks|_stairs|_slab|_fence|_fence_gate|_door|_trapdoor"
         + "|_button|_pressure_plate|_sign|_bed|_wool|_carpet|_concrete|_concrete_powder|_stained_glass|_glass_pane|glass_pane"
         + "|_glazed_terracotta|_banner|candle|_shulker_box|_copper_chest|copper_chest)");
     /** Only there if a player lit or opened it, wherever it is. Ruined portals generate unlit. */
     private static final Set<String> PORTALS = Set.of("minecraft:nether_portal", "minecraft:end_portal");
+    private static final String MOSSY = "minecraft:mossy_cobblestone";
     /** Below this, flowing water and lava also make cobblestone. */
     private static final int COBBLESTONE_FROM_Y = 60;
     /** What people leave behind while exploring. With {@link Rules.Builds#CLEAR} these only count in the open. */
@@ -83,7 +84,7 @@ final class PlacedBlocks {
     private final class Search {
         private final Map<String, Object> chunk;
         private final ChunkBlocks blocks;
-        private final boolean onlyPortals, onlyClear, dungeon;
+        private final boolean onlyPortals, onlyClear, hasMoss;
         /** The structures around it. Reading those takes time, so only once there is a typical block. */
         private Map<String, Structure> around;
 
@@ -98,7 +99,7 @@ final class PlacedBlocks {
             this.onlyPortals = !allBlocks;
             this.onlyClear = onlyClear;
             blocks = new ChunkBlocks(chunk);
-            dungeon = blocks.contains("minecraft:mossy_cobblestone");
+            hasMoss = blocks.contains(MOSSY);
         }
 
         Look run(int cx, int cz) {
@@ -131,7 +132,7 @@ final class PlacedBlocks {
 
         /** Whether the game itself may have put the block here. */
         private boolean canBeGenerated(String block, int x, int y, int z) {
-            return block.equals("minecraft:cobblestone") && (dungeon || y < COBBLESTONE_FROM_Y)
+            return block.equals("minecraft:cobblestone") && (y < COBBLESTONE_FROM_Y || isInDungeon(x, y, z))
                 || block.endsWith("chest") && CHEST.matcher(block).matches() && isGeneratedChest(x, y, z)
                 || around.values().stream().anyMatch(s -> s.canHide(block)) && blocks.isCovered(x, y, z)
                 || inBox(b -> b.has(x, y, z));
@@ -147,9 +148,18 @@ final class PlacedBlocks {
                 for (Object o : list)
                     if (o instanceof Map<?, ?> e && e.containsKey("LootTable") && Integer.valueOf(x).equals(e.get("x"))
                         && Integer.valueOf(y).equals(e.get("y")) && Integer.valueOf(z).equals(e.get("z"))) return true;
-            if (!dungeon && y >= COBBLESTONE_FROM_Y) return false;   // the floor of a house
+            if (y >= COBBLESTONE_FROM_Y && !isInDungeon(x, y, z)) return false;   // the floor of a house
             String floor = blocks.at(x, y - 1, z);
-            return floor.equals("minecraft:cobblestone") || floor.equals("minecraft:mossy_cobblestone");
+            return floor.equals("minecraft:cobblestone") || floor.equals(MOSSY);
+        }
+
+        /** Most of the floor of a dungeon is mossy, also under its walls. Those are up to 5 blocks high. */
+        private boolean isInDungeon(int x, int y, int z) {
+            if (!hasMoss) return false;
+            for (int i = Math.max(0, (x & 15) - 1); i <= Math.min(15, (x & 15) + 1); i++)
+                for (int k = Math.max(0, (z & 15) - 1); k <= Math.min(15, (z & 15) + 1); k++)
+                    for (int down = 0; down <= 5; down++) if (blocks.at(i, y - down, k).equals(MOSSY)) return true;
+            return false;
         }
     }
 

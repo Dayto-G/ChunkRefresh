@@ -91,6 +91,24 @@ final class ChunksTest {
         assertEquals(PendingUpdate.Result.NOTHING_PENDING, PendingUpdate.run(server, data, m -> { }));
     }
 
+    /** The road stays because of the build, and the build goes first. */
+    @Test void goingOnKeepsWhatThePreviewKept() throws IOException {
+        put(12, 1, "minecraft:red_bed", 1);
+        put(13, 1, "minecraft:torch", 1);
+        Path data = Files.createDirectories(server.resolve("plugins/ChunkRefresh"));
+        Rules rules = new Rules(5, 0, Rules.Builds.CLEAR, 0, Rules.Entities.NONE);
+        Plan.preview(world, ORIGIN, 48, rules, server.resolve("update-backups"))
+            .withPaint(java.util.Map.of(Chunks.key(12, 0), Painting.Mark.RENEW_ALL)).save(Plan.file(data));
+        Path inTheWay = Files.createDirectories(Undo.finishedUpdate(data).resolve("x"));
+        assertEquals(PendingUpdate.Result.FAILED_PARTWAY, PendingUpdate.run(server, data, m -> { }));
+        Set<Integer> first = chunksIn("region");
+        assertTrue(first.contains(13) && !first.contains(12), first.toString());
+        Files.delete(inTheWay);
+        Files.delete(inTheWay.getParent());
+        assertEquals(PendingUpdate.Result.DONE_TRIM_ONLY, PendingUpdate.run(server, data, m -> { }));
+        assertEquals(first, chunksIn("region"));
+    }
+
     /** A base stays for its play time already, but the renew brush must know that it is a base. */
     @Test void theRenewBrushKnowsBasesWherePlayersSpentLong() throws IOException {
         for (Level level : Level.STANDARD) {
@@ -157,8 +175,8 @@ final class ChunksTest {
     }
 
     @Test void visitedChunksFromBefore118Stay() throws IOException {
-        for (long inhabited : new long[] {0, 1}) {
-            byte[] now = chunk(inhabited);
+        for (long inhabited : new long[] {0, 1, -1}) {   // -1: from before the game counted this
+            byte[] now = inhabited < 0 ? new byte[] {10, 0, 0, 0} : chunk(inhabited);
             ByteArrayOutputStream b = new ByteArrayOutputStream();
             DataOutputStream o = new DataOutputStream(b);
             o.writeByte(10); o.writeUTF("");

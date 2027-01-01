@@ -361,6 +361,13 @@ final class UndoTest {
         assertNull(Backups.find(all, "../mine"));
     }
 
+    @Test void changesNothingIfTheBackupHasNoLand() throws IOException {
+        confirm(true);
+        Files.move(backup.resolve("world/region"), backup.resolve("world/elsewhere"));
+        assertEquals(Undo.Result.SKIPPED_UNCHANGED, run("26.4.1"));
+        assertTrue(Files.exists(server.resolve("world/region/r.9.9.mca")));
+    }
+
     @Test void changesNothingWithoutTheBackup() throws IOException {
         confirm(true);
         Files.move(backup, server.resolve("elsewhere"));

@@ -25,13 +25,15 @@ final class PendingUpdate {
         Path file = Plan.file(dataFolder);
         if (!Files.exists(file)) return Result.NOTHING_PENDING;
         Plan plan = null;
+        boolean goesOn = false;
         try {
             plan = Plan.load(file);
+            goesOn = !plan.finishedBackup().isEmpty();
             waitUntilUnused(plan.world(), log);
             if (!plan.jar().isEmpty() && !SafeFiles.sha256(dataFolder.resolve(plan.newJar())).equalsIgnoreCase(plan.sha256()))
                 throw new IOException("the downloaded Paper jar is damaged");
             Chunks.findOverworld(plan.world());
-            if (plan.finishedBackup().isEmpty()) {
+            if (!goesOn) {
                 Path backup = Backups.make(server, plan.backups(), "", Backups.unfinishedNote(dataFolder), Set.of(file.toAbsolutePath()), log);
                 Chunks.findOverworld(backup.resolve(server.relativize(plan.world())));   // never remove what is not in the backup
                 plan = plan.withBackup(backup);
@@ -57,8 +59,11 @@ final class PendingUpdate {
             checkThere(Path.of(plan.finishedBackup()));
             Chunks.Dimension dim = Chunks.findOverworld(plan.world());
             log.accept("Finding chunks to remove...");
-            Selection.Found kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), List.of(plan.rules()),
+            // An earlier start may have removed a build already, and then what stays because of that build would go too. The backup still has it.
+            Path whole = goesOn ? Path.of(plan.finishedBackup()).resolve(server.relativize(plan.world())) : plan.world();
+            Selection.Found kept = Chunks.findProtected(Chunks.findOverworld(whole), whole, plan.centers(), plan.radius(), List.of(plan.rules()),
                 Math.clamp(Runtime.getRuntime().availableProcessors(), 1, 8), null, ScanProgress.lines(log, 5000), log).getFirst();   // nobody is playing yet
+            checkThere(Path.of(plan.finishedBackup()));   // a disk that dropped out looks like a world with nothing to keep
             long[] n = Chunks.trim(dim, new Selection(plan.centers(), plan.radius(), kept, plan.painted()), true, (x, z, kind) -> { });
             log.accept("Removed " + n[0] + " chunks, kept " + n[1] + ".");
             if (!plan.jar().isEmpty()) {

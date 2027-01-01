@@ -122,6 +122,7 @@ final class BackupsTest {
     @Test void leavesOlderBackupFoldersAlone(@TempDir Path disk) throws IOException {
         unlock(FIRST);
         Path data = Files.createDirectories(server.resolve("plugins/ChunkRefresh"));
+        Files.createDirectories(server.resolve("world/region"));
         Path made = Backups.make(server, disk, "", note, Set.of(), s -> { });
         assertTrue(Files.exists(made.resolve("world/level.dat")));
         try (var copied = Files.list(made.resolve("update-backups"))) { assertEquals(0, copied.count()); }
