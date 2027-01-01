@@ -113,6 +113,8 @@ final class Structures {
     boolean canHaveMade(String entity, int cx, int cz, int x, int y, int z) {
         try {
             Map<String, Object> chunk = read(cx, cz);
+            // Saved before Minecraft 1.18, so nobody can tell. Those that players visited stay anyway, and the rest holds nothing of theirs.
+            if (chunk != null && chunk.containsKey("Level")) return true;
             return chunk != null && around(chunk).values().stream()
                 .anyMatch(s -> s.boxes.stream().anyMatch(b -> b.has(x, y, z)) || s.canHideEntity(entity));
         } catch (IOException | RuntimeException e) {
@@ -127,7 +129,7 @@ final class Structures {
         try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r")) {
             f.seek(((cz & 31) * 32 + (cx & 31)) * 4L);
             int location = f.readInt();
-            return location == 0 ? null : Chunks.readChunk(f, location, regions, cx, cz, Set.of("structures"));
+            return location == 0 ? null : Chunks.readChunk(f, location, regions, cx, cz, Set.of("structures", "Level"));
         }
     }
 

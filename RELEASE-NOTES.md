@@ -7,6 +7,7 @@
 - **Houses with a cobblestone floor** are no longer mistaken for a dungeon.
 - **Small things next to a base** where you played for hours are kept too, just as next to other builds.
 - **Kept now too:** happy ghasts with a harness, foxes that trust a player, saddled skeleton horses and camel husks, chest boats and saddled or leashed mobs that were saved by an older Minecraft version.
+- **Unexplored structures in very old land** are renewed like the rest, and the map no longer gives them away.
 - With your own numbers in `config.yml`, land that cannot be read always stays, just as the preview says.
 
 **Backups and undo**

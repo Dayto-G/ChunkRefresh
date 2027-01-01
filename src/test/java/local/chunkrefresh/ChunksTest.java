@@ -165,6 +165,8 @@ final class ChunksTest {
             o.writeByte(10); o.writeUTF("Level"); o.write(now, 3, now.length - 3);   // without the empty name of the whole
             o.writeByte(0);
             put(20, b.toByteArray());
+            // Like a chest in an old mineshaft. Keeping it would also give away on the map where that is.
+            assertTrue(new Structures(overworld.resolve("region")).canHaveMade("minecraft:chest_minecart", 20, 0, 325, 20, 5));
             for (Level level : Level.STANDARD)
                 assertEquals(inhabited == 0 ? PreviewMap.Kind.REMOVED : PreviewMap.Kind.UNREADABLE, kind(level.rules, 48, 20), level.toString());
         }
