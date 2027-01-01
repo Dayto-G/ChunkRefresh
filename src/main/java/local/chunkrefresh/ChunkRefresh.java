@@ -77,6 +77,15 @@ public final class ChunkRefresh extends JavaPlugin {
 
     Path backupFolder() { return serverFolder().resolve(getConfig().getString("backup-folder", "update-backups")).normalize(); }
 
+    /** Where the next backup goes. Fails if it cannot go there. */
+    Path usableBackupFolder() throws IOException {
+        Path backups = backupFolder();
+        if (serverFolder().startsWith(backups)) throw new IOException("backup-folder cannot contain the server folder");
+        Files.createDirectories(backups);
+        if (!Files.isWritable(backups)) throw new IOException("cannot write to " + backups);
+        return backups;
+    }
+
     /** How many backups stay when old ones are deleted. 0 keeps them all, and so does anything that is not a whole number. */
     int keepBackups() { return getConfig().get("keep-backups") instanceof Integer n && n > 0 ? n : 0; }
 

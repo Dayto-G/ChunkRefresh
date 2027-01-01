@@ -17,7 +17,7 @@ final class KeptEntities {
 
     /** Animals that never generate with a saddle. */
     private static final Set<Object> RIDEABLE = Set.of("minecraft:horse", "minecraft:donkey", "minecraft:mule", "minecraft:camel",
-        "minecraft:pig", "minecraft:strider");
+        "minecraft:pig", "minecraft:strider", "minecraft:skeleton_horse");
 
     private KeptEntities() {}
 
@@ -53,7 +53,8 @@ final class KeptEntities {
         return e.containsKey("CustomName")
             // Arrows and dropped items have an owner too. Village camels and trap horses are tame without an owner.
             || e.containsKey("Owner") && (e.containsKey("Sitting") || e.containsKey("Tame"))
-            || e.get("equipment") instanceof Map<?, ?> worn && worn.containsKey("saddle") && RIDEABLE.contains(e.get("id"))
+            || e.get("equipment") instanceof Map<?, ?> worn && (worn.containsKey("saddle") && RIDEABLE.contains(e.get("id"))
+                || worn.containsKey("body") && "minecraft:happy_ghast".equals(e.get("id")))   // its harness
             // A wandering trader brings its llamas on a leash.
             || e.containsKey("leash") && !"minecraft:trader_llama".equals(e.get("id"));
     }

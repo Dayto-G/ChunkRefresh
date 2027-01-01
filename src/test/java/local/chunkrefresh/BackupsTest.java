@@ -24,7 +24,12 @@ final class BackupsTest {
         folder = server.resolve("update-backups");
         note = Backups.unfinishedNote(server.resolve("plugins/ChunkRefresh"));
         world(server);
-        for (String name : List.of(FIRST, SECOND, THIRD, FOURTH)) world(folder.resolve(name));
+        for (String name : List.of(FIRST, SECOND, THIRD, FOURTH)) backup(folder.resolve(name));
+    }
+
+    private static void backup(Path root) throws IOException {
+        world(root);
+        Files.createDirectories(root.resolve("plugins/ChunkRefresh"));
     }
 
     private static void world(Path root) throws IOException {
@@ -115,13 +120,24 @@ final class BackupsTest {
 
     /** After someone changed backup-folder. What a backup leaves out, an undo must not delete. */
     @Test void leavesOlderBackupFoldersAlone(@TempDir Path disk) throws IOException {
-        Path old = Files.createDirectories(folder.resolve(FIRST + "/plugins/ChunkRefresh")).getParent().getParent();
+        unlock(FIRST);
         Path data = Files.createDirectories(server.resolve("plugins/ChunkRefresh"));
         Path made = Backups.make(server, disk, "", note, Set.of(), s -> { });
         assertTrue(Files.exists(made.resolve("world/level.dat")));
-        assertFalse(Files.exists(made.resolve("update-backups")));
+        try (var copied = Files.list(made.resolve("update-backups"))) { assertEquals(0, copied.count()); }
         new Undo(made, server.resolve("world"), "26.3", true, disk, "").save(Undo.file(data));
-        assertEquals(Undo.Result.DONE_NEW_JAR, Undo.run(server, data, data.resolve("own.jar"), null, "26.3", s -> { }));
-        assertTrue(Files.exists(old.resolve("world/level.dat")));
+        assertEquals(Undo.Result.DONE, Undo.run(server, data, data.resolve("own.jar"), null, "26.3", s -> { }));
+        assertEquals(List.of(FOURTH, THIRD, SECOND, FIRST), names(all()));
+        assertFalse(all().getLast().locked());
+    }
+
+    /** Someone can copy a backup there to put it back by hand, or run the server from a backup. */
+    @Test void aBackupInTheServerFolderDoesNotHideTheServer(@TempDir Path tmp) throws IOException {
+        Path server = tmp.resolve(SECOND);
+        backup(server);
+        backup(server.resolve(FIRST));
+        Path made = Backups.make(server, server.resolve("update-backups"), "", note, Set.of(), s -> { });
+        assertTrue(Files.exists(made.resolve("world/level.dat")));
+        assertFalse(Files.exists(made.resolve(FIRST)));
     }
 }

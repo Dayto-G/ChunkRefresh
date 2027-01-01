@@ -55,12 +55,13 @@ final class UndoCommand {
     /** Says what would happen, and how to agree. */
     void explain(CommandSender to, String which) {
         Path world = plugin.overworldFolder();
+        plugin.reloadConfig();   // someone may just have changed backup-folder
         plugin.background(to, () -> {
             if (plugin.alreadyPlanned(to)) return;
             KnownBackups known = KnownBackups.of(plugin, world);
             Backups.Backup backup = known.find(which);
             if (backup == null) { notThere(to, which, known); return; }
-            String version = backup.version(), size = Backups.gigabytes(Backups.folderSize(ChunkRefresh.serverFolder(), known.folder()));
+            String version = backup.version(), size = Backups.gigabytes(Backups.folderSize(ChunkRefresh.serverFolder(), plugin.usableBackupFolder()));
             boolean sameVersion = version.equals(running());
             Way way = way(backup);
             to.sendMessage(PreviewReport.heading("Go back to an older backup?"));
@@ -95,19 +96,21 @@ final class UndoCommand {
     /** @param later whether to wait for the next restart, instead of restarting now */
     void plan(CommandSender to, String which, boolean later) {
         Path world = plugin.overworldFolder();
+        plugin.reloadConfig();
         plugin.background(to, () -> {
             if (plugin.alreadyPlanned(to)) return;
             KnownBackups known = KnownBackups.of(plugin, world);
             Backups.Backup backup = known.find(which);
             if (backup == null) { notThere(to, which, known); return; }
+            Path present = plugin.usableBackupFolder();   // not where the old one is, if someone changed backup-folder since
             try {
-                Undo.checkSpace(ChunkRefresh.serverFolder(), backup.folder(), known.folder());
+                Undo.checkSpace(ChunkRefresh.serverFolder(), backup.folder(), present);
             } catch (IOException e) {
                 to.sendMessage("Not planned: " + Notices.reason(e));
                 return;
             }
             Way way = way(backup);
-            new Undo(backup.folder(), world, backup.version(), way.bringsPaper, known.folder(), "").save(Undo.file(plugin.getDataPath()));
+            new Undo(backup.folder(), world, backup.version(), way.bringsPaper, present, "").save(Undo.file(plugin.getDataPath()));
             plugin.planned(to, "The undo is planned: back to Minecraft " + backup.version() + ".", way.restarts && !later);
         });
     }

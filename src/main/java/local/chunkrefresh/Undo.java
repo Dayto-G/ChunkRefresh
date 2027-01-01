@@ -36,7 +36,8 @@ import java.util.zip.ZipFile;
  * @param savedPresent the finished backup of the present state, or empty
  */
 record Undo(Path backup, Path world, String version, boolean bringsPaper, Path backups, String savedPresent) {
-    enum Result { NOTHING_PENDING, WAITING_FOR_OLD_PAPER, SKIPPED_UNCHANGED, DONE, DONE_NEW_JAR, FAILED_PARTWAY }
+    /** After DONE the server has to start again, because it already loaded the Paper and the plugins from before the undo. */
+    enum Result { NOTHING_PENDING, WAITING_FOR_OLD_PAPER, SKIPPED_UNCHANGED, DONE, FAILED_PARTWAY }
 
     private static final String UNFINISHED = ".chunkrefresh-new";
 
@@ -117,7 +118,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
             Notices.keep(dataFolder, "The undo worked! You are back on Minecraft " + undo.version
                 + ".\nHow it was just before the undo is saved too: /chunkrefresh undo list");
             log.accept("How it was just before this undo is saved in " + undo.savedPresent);
-            return undo.bringsPaper ? Result.DONE_NEW_JAR : Result.DONE;
+            return Result.DONE;
         } catch (IOException | RuntimeException e) {
             log.accept("UNDO FAILED PARTWAY: " + e);
             log.accept("The next start goes on with it. How the server was just before the undo is saved in " + undo.savedPresent);
@@ -127,10 +128,10 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
 
     /** Fails if there is no room for the undo, which first saves the present state. */
     static void checkSpace(Path server, Path backup, Path backups) throws IOException {
-        long need = (long) ((Backups.folderSize(server, backups) + growth(server, backup)) * 1.1), free = Files.getFileStore(server).getUsableSpace();
-        if (free < need)
-            throw new IOException("not enough free disk space. The undo first saves the present state. It needs " + Backups.gigabytes(need)
-                + " and there is " + Backups.gigabytes(free) + Backups.MAKE_ROOM);
+        long present = Backups.folderSize(server, backups), growth = growth(server, backup);
+        boolean oneDisk = Files.getFileStore(server).equals(Files.getFileStore(backups));
+        Backups.needRoom(backups, oneDisk ? present + growth : present, "The undo first saves the present state. That");
+        if (!oneDisk) Backups.needRoom(server, growth, "Putting the backup back");
     }
 
     /** How much larger the server can get while files are put back. Those that are not in the backup only go at the end. */
@@ -149,7 +150,9 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
     private void putBack(Path server, Path dataFolder, Path ownJar, Path startJar) throws IOException {
         // The backup may hold the confirmed plan of the update, which would start the update again.
         Path data = dataFolder.toAbsolutePath().normalize(), own = ownJar.toAbsolutePath().normalize();
-        Predicate<Path> leave = f -> f.startsWith(data) || f.equals(own) || !bringsPaper && f.equals(startJar) || f.startsWith(server.resolve("logs")) || f.startsWith(backups);
+        List<Path> start = bringsPaper || startJar == null ? List.of()
+            : List.of(startJar, server.resolve(server.toRealPath().relativize(startJar.toRealPath())));   // it can be a link to the real one
+        Predicate<Path> leave = f -> f.startsWith(data) || f.equals(own) || start.contains(f) || f.startsWith(server.resolve("logs")) || f.startsWith(backups) || f.startsWith(backup);
 
         List<Callable<Void>> copies = new ArrayList<>();
         Backups.walk(backup, null, new SimpleFileVisitor<>() {
@@ -159,7 +162,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
                 Path to = server.resolve(backup.relativize(f));
-                if (!leave.test(to) && !isThisPlugin(f)) copies.add(() -> { replace(f, to); return null; });
+                if (!leave.test(to) && !isThisPlugin(f)) copies.add(() -> { replace(f, to, server); return null; });
                 return FileVisitResult.CONTINUE;
             }
         });
@@ -177,9 +180,13 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
         });
     }
 
-    /** Never leaves a missing or half a file, not even when the power goes out. */
-    private static void replace(Path from, Path to) throws IOException {
-        if (Files.exists(to)) {
+    /**
+     * Never leaves a missing or half a file, not even when the power goes out. A link to a file elsewhere stays. A link within
+     * the server makes place for the file itself, because what it points to now can go, such as a newer Paper jar.
+     */
+    private static void replace(Path from, Path to, Path server) throws IOException {
+        boolean linkWithin = Files.isSymbolicLink(to) && Files.exists(to) && to.toRealPath().startsWith(server.toRealPath());
+        if (Files.exists(to) && !linkWithin) {
             if (Files.getLastModifiedTime(to).equals(Files.getLastModifiedTime(from)) && Files.mismatch(from, to) < 0) return;
             to = to.toRealPath();   // write through links
         }

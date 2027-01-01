@@ -15,8 +15,7 @@ public final class ChunkRefreshBootstrap implements PluginBootstrap {
             ServerBuildInfo.buildInfo().minecraftVersionId(),
             m -> context.getLogger().warn(m))) {
             case NOTHING_PENDING, SKIPPED_UNCHANGED, WAITING_FOR_OLD_PAPER -> { }
-            case DONE -> { return; }
-            case DONE_NEW_JAR -> startAgain(context, "Undo done.");
+            case DONE -> startAgain(context, "Undo done.");
             case FAILED_PARTWAY -> stop(context, "The server now stops so the world is not opened half-restored.");
         }
         switch (PendingUpdate.run(server, context.getDataDirectory(), m -> context.getLogger().warn(m))) {
@@ -35,7 +34,7 @@ public final class ChunkRefreshBootstrap implements PluginBootstrap {
         }
     }
 
-    /** The other Paper version has to be started as a new program. */
+    /** Another Paper version, and other plugins, have to be started as a new program. */
     private static void startAgain(BootstrapContext context, String done) {
         if (SelfStart.possible(context.getDataDirectory())) {
             context.getLogger().warn(done + " The server now starts again by itself...");
@@ -46,7 +45,7 @@ public final class ChunkRefreshBootstrap implements PluginBootstrap {
                 context.getLogger().warn("That did not work: " + e);
             }
         }
-        stop(context, done + " The server now stops. START IT ONCE MORE to run the other Paper version.");
+        stop(context, done + " The server now stops. START IT ONCE MORE.");
     }
 
     private static void stop(BootstrapContext context, String why) {

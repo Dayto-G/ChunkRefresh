@@ -88,7 +88,7 @@ final class UndoTest {
     @Test void putsEverythingBackAndSavesThePresent() throws IOException {
         TreeMap<Path, String> before = contents(backup);
         confirm(true);
-        assertEquals(Undo.Result.DONE_NEW_JAR, run("26.4.1"));
+        assertEquals(Undo.Result.DONE, run("26.4.1"));
         assertPutBack();
         assertEquals("explored later", Files.readString(savedPresent().resolve("world/region/r.9.9.mca")));
         assertEquals("new paper, longer", Files.readString(savedPresent().resolve("paper.jar")));
@@ -108,7 +108,7 @@ final class UndoTest {
         Files.delete(blocked.resolve("in the way"));
         Files.delete(blocked);
         write(server.resolve("world/level.dat.chunkrefresh-new"), "half a file");
-        assertEquals(Undo.Result.DONE_NEW_JAR, run("26.3"));
+        assertEquals(Undo.Result.DONE, run("26.3"));
         assertPutBack();
         savedPresent();
     }
@@ -131,6 +131,30 @@ final class UndoTest {
         assertPutBack();
     }
 
+    /** Many people start the server through a link, such as paper.jar, and point it to a newer file by hand. */
+    @Test void neverDeletesWhatALinkedJarPointsTo() throws IOException {
+        Path newer = server.resolve("paper-26.3-279.jar"), link = server.resolve("paper.jar");
+        for (boolean bringsPaper : new boolean[] {true, false}) {
+            write(newer, "newer build");
+            Files.deleteIfExists(link);
+            Files.createSymbolicLink(link, newer.getFileName());
+            confirm(bringsPaper);
+            assertEquals(Undo.Result.DONE, run("26.3"));
+            assertEquals(bringsPaper ? "old paper" : "newer build", Files.readString(link));
+        }
+    }
+
+    @Test void changesWhatALinkOutOfTheServerPointsTo(@TempDir Path shared) throws IOException {
+        Path real = shared.resolve("config.yml"), link = server.resolve("plugins/Other/config.yml");
+        write(real, "changed, and shared");
+        Files.delete(link);
+        Files.createSymbolicLink(link, real);
+        confirm(true);
+        run("26.4.1");
+        assertTrue(Files.isSymbolicLink(link));
+        assertEquals("old", Files.readString(real));
+    }
+
     @Test void leavesAloneWhatABackupCannotHold() throws IOException {
         Path link = Files.createSymbolicLink(server.resolve("console"), Path.of("not-there"));
         confirm(true);
@@ -141,10 +165,23 @@ final class UndoTest {
     /** What is not in the backup only goes at the end, so until then there must be room for both. */
     @Test void asksForEnoughRoom() throws IOException {
         long free = Files.getFileStore(server).getUsableSpace(), half = (long) (free * 0.55);
-        for (Path f : List.of(server.resolve("world/region/r.8.8.mca"), backup.resolve("world/region/r.7.7.mca")))
-            try (var big = new java.io.RandomAccessFile(f.toFile(), "rw")) { big.setLength(half); }   // takes no real room
+        for (Path f : List.of(server.resolve("world/region/r.8.8.mca"), backup.resolve("world/region/r.7.7.mca"))) setLength(f, half);
         assertTrue(assertThrows(IOException.class, () -> Undo.checkSpace(server, backup, server.resolve("update-backups")))
             .getMessage().startsWith("not enough free disk space"));
+    }
+
+    /** With the backups on a disk of their own, the disk of the server only needs room for what the backup adds. */
+    @Test void countsEachDiskByItself() throws IOException {
+        Path otherDisk = Path.of("/dev/shm");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isWritable(otherDisk) && !Files.getFileStore(otherDisk).equals(Files.getFileStore(server)));
+        long room = Math.min(Files.getFileStore(server).getUsableSpace(), Files.getFileStore(otherDisk).getUsableSpace());
+        setLength(server.resolve("world/region/r.8.8.mca"), (long) (room * 0.6));
+        setLength(backup.resolve("world/region/r.7.7.mca"), (long) (room * 0.6));
+        Undo.checkSpace(server, backup, otherDisk);
+    }
+
+    private static void setLength(Path file, long length) throws IOException {
+        try (var big = new java.io.RandomAccessFile(file.toFile(), "rw")) { big.setLength(length); }   // takes no real room
     }
 
     /** The console is easy to miss, so the game has to say it too. */
@@ -175,7 +212,7 @@ final class UndoTest {
         Thread closing = new Thread(() -> { try { Thread.sleep(1500); old.close(); } catch (Exception e) { throw new AssertionError(e); } });
         closing.start();
         confirm(true);
-        assertEquals(Undo.Result.DONE_NEW_JAR, run("26.4.1"));
+        assertEquals(Undo.Result.DONE, run("26.4.1"));
         closing.join();
     }
 

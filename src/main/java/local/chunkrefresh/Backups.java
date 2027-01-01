@@ -2,8 +2,6 @@ package local.chunkrefresh;
 
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
-import java.nio.file.DirectoryIteratorException;
-import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
@@ -37,6 +35,7 @@ final class Backups {
     static final String MAKE_ROOM = ". To delete old backups: /chunkrefresh backups";
     private static final Pattern UNFINISHED = Pattern.compile("\\d{8}-\\d{6}(-before-undo)?(-\\d+)?-incomplete");
     private static final Pattern NAME = Pattern.compile("(\\d{8}-\\d{6})(-before-undo)?(-\\d+)?");
+    private static final String UNLOCKED = ".unlocked";
 
     /**
      * @param beforeUndo whether an undo made it, instead of an update
@@ -87,7 +86,7 @@ final class Backups {
      * A file next to a backup that holds the folder of its server. Without it the backup is locked. That way a backup stays if
      * it is from before this file existed, if it belongs to another server, or if anything goes wrong.
      */
-    private static Path unlockedNote(Path backup) { return backup.resolveSibling(backup.getFileName() + ".unlocked"); }
+    private static Path unlockedNote(Path backup) { return backup.resolveSibling(backup.getFileName() + UNLOCKED); }
 
     private static boolean isLocked(Path backup, Path server) {
         try {
@@ -246,11 +245,16 @@ final class Backups {
 
     /** Gives the size of a backup, or fails if there is no room for it. */
     static long checkSpace(Path server, Path backups) throws IOException {
-        long size = folderSize(server, backups), free = Files.getFileStore(backups).getUsableSpace();
-        if (free < size * 1.1)
-            throw new IOException("not enough free disk space. The backup needs " + gigabytes((long) (size * 1.1))
-                + " and there is " + gigabytes(free) + MAKE_ROOM);
+        long size = folderSize(server, backups);
+        needRoom(backups, size, "The backup");
         return size;
+    }
+
+    /** Fails if the disk of this folder has no room for so many bytes and a little more. */
+    static void needRoom(Path folder, long bytes, String what) throws IOException {
+        long need = (long) (bytes * 1.1), free = Files.getFileStore(folder).getUsableSpace();
+        if (free < need)
+            throw new IOException("not enough free disk space. " + what + " needs " + gigabytes(need) + " and there is " + gigabytes(free) + MAKE_ROOM);
     }
 
     static long folderSize(Path server, Path skip) throws IOException {
@@ -268,34 +272,33 @@ final class Backups {
 
     static String gigabytes(long bytes) { return String.format(Locale.ROOT, "%.1f GB", bytes / 1e9); }
 
-    /**
-     * Whether this plugin made backups in a folder, such as before someone changed backup-folder. Those do not belong in a new
-     * backup, and an undo must not delete them.
-     */
-    private static boolean holdsBackups(Path folder) throws IOException {
-        try (DirectoryStream<Path> in = Files.newDirectoryStream(folder, p -> NAME.matcher(p.getFileName().toString()).matches())) {
-            for (Path p : in) if (Files.isDirectory(p.resolve("plugins/ChunkRefresh"))) return true;
-            return false;
-        } catch (AccessDeniedException e) {
-            return false;   // the walk itself reports that
-        } catch (DirectoryIteratorException e) {
-            throw e.getCause();
-        }
+    /** Whether this is a backup that this plugin made. Only the backup itself: what is next to it can be the server. */
+    private static boolean isBackup(Path folder) {
+        String name = folder.getFileName().toString();
+        return (NAME.matcher(name).matches() || UNFINISHED.matcher(name).matches()) && Files.isDirectory(folder.resolve("plugins/ChunkRefresh"));
+    }
+
+    private static boolean isUnlockedNote(Path file) {
+        String name = file.getFileName().toString();
+        return name.endsWith(UNLOCKED) && NAME.matcher(name.substring(0, name.length() - UNLOCKED.length())).matches();
     }
 
     /**
      * Visits all files, also behind links.
      *
-     * @param skip the folder with backups, which is left out, also if links lead to it. Older folders with backups are then left
-     *             out too. Null to visit everything
+     * @param skip the folder with backups, which is left out, also if links lead to it. Backups elsewhere, such as from before
+     *             someone changed backup-folder, are then left out too. Null to visit everything
      */
     static void walk(Path root, Path skip, SimpleFileVisitor<Path> v) throws IOException {
         boolean skips = skip != null && Files.exists(skip);
         Files.walkFileTree(root, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new SimpleFileVisitor<>() {
             @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
-                return skips && (Files.isSameFile(d, skip) || holdsBackups(d)) ? FileVisitResult.SKIP_SUBTREE : v.preVisitDirectory(d, a);
+                // The server itself can run in a folder that was a backup.
+                return skips && (Files.isSameFile(d, skip) || !d.equals(root) && isBackup(d)) ? FileVisitResult.SKIP_SUBTREE : v.preVisitDirectory(d, a);
             }
-            @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException { return v.visitFile(f, a); }
+            @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
+                return skips && isUnlockedNote(f) ? FileVisitResult.CONTINUE : v.visitFile(f, a);
+            }
             @Override public FileVisitResult visitFileFailed(Path f, IOException e) throws IOException { return v.visitFileFailed(f, e); }
         });
     }

@@ -71,8 +71,8 @@ final class Notices implements Listener {
             try {
                 Undo undo = Undo.load(Undo.file(dataFolder));
                 title = "An undo is planned: back to Minecraft " + undo.version() + ".";
-                if (!undo.bringsPaper()) then = runningVersion.equals(undo.version()) ? "Restart the server to do it."
-                    : "This server gets Paper from Docker or a panel. Choose " + undo.version() + " there, then restart.";
+                if (!undo.bringsPaper() && !runningVersion.equals(undo.version()))
+                    then = "This server gets Paper from Docker or a panel. Choose " + undo.version() + " there, then restart.";
             } catch (IOException e) {
                 title = "An undo is planned, but its file cannot be read: " + reason(e);
             }

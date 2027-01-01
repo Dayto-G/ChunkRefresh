@@ -106,7 +106,7 @@ final class ConfirmCommand {
             plan = paper.addTo(plan, plugin);
         }
         plan.save(Plan.file(plugin.getDataPath()));
-        backups.announceCleanUp(to, plan.world());
+        backups.announceCleanUp(to, plan);
         plugin.planned(to, "The update is planned, with level " + level + ".", SelfStart.possible(plugin.getDataPath()) && !agreed.contains(LATER));
     }
 
@@ -173,7 +173,7 @@ final class ConfirmCommand {
     /** @param paper the version they chose, or null if there was nothing to choose */
     private void askIfSure(Player player, Level level, PaperVersions.Option paper) {
         PreviewCommand.Last last = previews.last();
-        if (last == null || !last.canConfirm()) return;
+        if (last == null || !last.canConfirm()) { player.sendMessage("The preview changed in the meantime. Run /chunkrefresh preview again."); return; }
         Map<Long, Painting.Mark> marks = plugin.painting().marks();
         List<Long> over = paintedOver(last.scan(), level, marks);
         boolean restarts = SelfStart.possible(plugin.getDataPath());

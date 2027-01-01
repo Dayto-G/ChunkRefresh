@@ -122,8 +122,9 @@ final class BackupsCommand implements Listener {
     }
 
     /** Says which backups go once the update that is being planned has worked, while they can still be locked. */
-    void announceCleanUp(CommandSender to, Path world) throws IOException {
-        List<Backups.Backup> old = Backups.tooOldAfterNext(KnownBackups.of(plugin, world).all(), plugin.keepBackups());
+    void announceCleanUp(CommandSender to, Plan plan) throws IOException {
+        List<Backups.Backup> there = Backups.list(plan.backups(), ChunkRefresh.serverFolder(), plan.world());
+        List<Backups.Backup> old = Backups.tooOldAfterNext(there, plugin.keepBackups());
         if (old.isEmpty()) return;
         to.sendMessage(Component.text("Once the update has worked, this is deleted to save room:", NamedTextColor.YELLOW));
         for (Backups.Backup b : old)

@@ -300,6 +300,7 @@ final class Chunks {
             throw new IOException("the work was interrupted", e);
         } finally {
             pool.shutdownNow();
+            pool.close();   // waits, so that nothing still writes after this
         }
     }
 

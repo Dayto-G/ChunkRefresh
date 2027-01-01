@@ -32,8 +32,9 @@ final class PendingUpdate {
                 throw new IOException("the downloaded Paper jar is damaged");
             Chunks.findOverworld(plan.world());
             if (plan.finishedBackup().isEmpty()) {
-                plan = plan.withBackup(Backups.make(server, plan.backups(), "",
-                    Backups.unfinishedNote(dataFolder), Set.of(file.toAbsolutePath()), log));
+                Path backup = Backups.make(server, plan.backups(), "", Backups.unfinishedNote(dataFolder), Set.of(file.toAbsolutePath()), log);
+                Chunks.findOverworld(backup.resolve(server.relativize(plan.world())));   // never remove what is not in the backup
+                plan = plan.withBackup(backup);
                 plan.save(file);
             }
         } catch (IOException | RuntimeException e) {

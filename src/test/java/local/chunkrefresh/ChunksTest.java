@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.BeforeEach;
@@ -190,5 +191,22 @@ final class ChunksTest {
         assertTrue(PaperChoice.compareVersions("26.4.1", "26.4") > 0);
         assertTrue(PaperChoice.compareVersions("26.10", "26.9") > 0);
         assertEquals(0, PaperChoice.compareVersions("26.4", "26.4.0"));
+    }
+
+    /** Or a backup that failed would still grow while it is being deleted. */
+    @Test void nothingIsStillWorkingAfterAFailure() {
+        var busy = new java.util.concurrent.atomic.AtomicBoolean();
+        var started = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Callable<Void> slow = () -> {
+            busy.set(true);
+            started.countDown();
+            long end = System.nanoTime() + 300_000_000L;
+            while (System.nanoTime() < end) Thread.onSpinWait();   // like copying a file, this does not notice an interruption
+            busy.set(false);
+            return null;
+        };
+        java.util.concurrent.Callable<Void> fails = () -> { started.await(); throw new IOException("disk full"); };
+        assertThrows(IOException.class, () -> Chunks.runAll(List.of(fails, slow), 2, p -> { }));
+        assertFalse(busy.get());
     }
 }

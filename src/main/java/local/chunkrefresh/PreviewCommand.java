@@ -1,7 +1,6 @@
 package local.chunkrefresh;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -78,7 +77,7 @@ final class PreviewCommand {
         if (!world.toRealPath().startsWith(ChunkRefresh.serverFolder().toRealPath()))
             throw new IOException("the world is outside the server folder, so a backup would miss it: " + world);
         Map<Level, Rules> levels = levels(level);
-        Path backups = usableBackupFolder();
+        Path backups = plugin.usableBackupFolder();
 
         to.sendMessage("Scanning chunks, this can take a few minutes...");
         boolean player = to instanceof Player;
@@ -130,14 +129,6 @@ final class PreviewCommand {
             Math.clamp(config.getInt("placed-blocks-buffer-chunks", 1), 0, 32),
             config.getBoolean("keep-entities", true) ? Rules.Entities.ALL : Rules.Entities.NONE);
         return config.contains("keep-cave-torches", true) ? own : own.fromOldConfig();
-    }
-
-    private Path usableBackupFolder() throws IOException {
-        Path backups = plugin.backupFolder();
-        if (ChunkRefresh.serverFolder().startsWith(backups)) throw new IOException("backup-folder cannot contain the server folder");
-        Files.createDirectories(backups);
-        if (!Files.isWritable(backups)) throw new IOException("cannot write to " + backups);
-        return backups;
     }
 
     /**
