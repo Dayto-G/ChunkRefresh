@@ -1,3 +1,7 @@
+**Fixed in 1.10.1:** the Paper versions are now listed in order, from old to new. The recommended one is still marked.
+
+**New since 1.10.0:**
+
 **You now choose which Paper version you get.** After you pick a level, on the map or in the chat, ChunkRefresh asks:
 
 - **Keep my version:** only the map is refreshed.

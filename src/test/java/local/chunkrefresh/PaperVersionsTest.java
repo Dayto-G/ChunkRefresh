@@ -18,12 +18,12 @@ final class PaperVersionsTest {
     }
 
     @Test void recommendsTheNewestStableVersion() {
-        assertEquals("KEEP keep-version, RECOMMENDED 26.5, UNFINISHED 26.6, STABLE 26.4.2",
+        assertEquals("KEEP keep-version, STABLE 26.4.2, RECOMMENDED 26.5, UNFINISHED 26.6",
             options("26.3", 279, OLD, build("26.5", 3, "STABLE"), build("26.6", 1, "BETA"), build("26.4.2", 9, "STABLE")));
     }
 
     @Test void neverRecommendsAnUnfinishedVersion() {
-        assertEquals("KEEP keep-version, UNFINISHED 26.4.1, UNFINISHED 26.4", options("26.3", 279, BETA, ALPHA, OLD));
+        assertEquals("KEEP keep-version, UNFINISHED 26.4, UNFINISHED 26.4.1", options("26.3", 279, BETA, ALPHA, OLD));
         assertEquals("KEEP keep-version, RECOMMENDED 26.3, UNFINISHED 26.4.1", options("26.3", 230, BETA, OLD));
     }
 

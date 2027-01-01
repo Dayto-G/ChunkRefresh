@@ -12,7 +12,7 @@ import net.kyori.adventure.text.format.TextColor;
 /**
  * The Paper versions that someone can choose for an update. Older ones are left out, because they can break the world.
  *
- * @param options first the one that runs now, then the recommended one if there is one, then the others
+ * @param options first the one that runs now, then the others from old to new
  * @param problem why only the one that runs now can be chosen, or null
  */
 record PaperVersions(List<Option> options, String problem) {
@@ -62,13 +62,14 @@ record PaperVersions(List<Option> options, String problem) {
     /** @param newest the newest build of each version */
     static List<Option> options(String running, int runningBuild, List<PaperBuild> newest) {
         List<PaperBuild> newer = newest.stream().filter(b -> PaperChoice.isNewer(b, running, runningBuild))
-            .sorted(Comparator.comparing(PaperBuild::version, PaperChoice::compareVersions).reversed()).toList();
-        PaperBuild recommended = newer.stream().filter(PaperBuild::stable).findFirst().orElse(null);
+            .sorted(Comparator.comparing(PaperBuild::version, PaperChoice::compareVersions)).toList();
+        PaperBuild recommended = newer.reversed().stream().filter(PaperBuild::stable).findFirst().orElse(null);
         List<Option> out = new ArrayList<>();
         out.add(new Option(Kind.KEEP, KEEP, "Keep " + running));
-        if (recommended != null) out.add(new Option(Kind.RECOMMENDED, recommended.version(), name(recommended)));
-        for (PaperBuild b : newer)
-            if (b != recommended) out.add(new Option(b.stable() ? Kind.STABLE : Kind.UNFINISHED, b.version(), name(b)));
+        for (PaperBuild b : newer) {
+            Kind kind = b == recommended ? Kind.RECOMMENDED : b.stable() ? Kind.STABLE : Kind.UNFINISHED;
+            out.add(new Option(kind, b.version(), name(b)));
+        }
         return out;
     }
 
