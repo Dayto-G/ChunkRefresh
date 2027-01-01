@@ -1,4 +1,4 @@
-**Fixed in 1.10.3,** after two big bug checks of everything:
+**Fixed in 1.10.3,** after three big bug checks of everything:
 
 **What stays and what goes**
 
@@ -6,15 +6,15 @@
 - **Roads and stairways are no longer cut off at the edge of the radius** because the rest of them is inside it.
 - **Houses with a cobblestone floor** are no longer mistaken for a dungeon.
 - **Small things next to a base** where you played for hours are kept too, just as next to other builds.
-- **Kept now too:** happy ghasts with a harness, saddled skeleton horses, and saddled or leashed mobs that were saved by an older Minecraft version.
+- **Kept now too:** happy ghasts with a harness, foxes that trust a player, saddled skeleton horses and camel husks, chest boats and saddled or leashed mobs that were saved by an older Minecraft version.
 - With your own numbers in `config.yml`, land that cannot be read always stays, just as the preview says.
 
 **Backups and undo**
 
 - **The backup is never empty any more.** That happened if the folder of an older backup stood directly in the server folder. The update now also checks the backup before it removes anything.
-- **Undo leaves files behind links to folders alone,** and a server that starts through a link, such as `paper.jar`, still starts afterwards.
+- **Undo leaves files behind a new link to a folder alone,** and a server that starts through a link, such as `paper.jar`, still starts afterwards.
 - **Undo brings back the old plugins at once.** Before, newer plugins could run one time on the old data.
-- **Undo no longer gets stuck** if a file became a folder since the backup, or the other way round.
+- **Undo no longer gets stuck** if a file became a folder since the backup, or the other way round, or if Docker mounts a single file.
 - **Better check of the disk space,** also with the backups on another disk or in another Docker volume, and after a power cut.
 - **Power cuts:** a backup is now really on the disk before anything is removed.
 - **If an update or undo stopped halfway and someone played on since,** it no longer goes on by itself. You are told where the backup is.

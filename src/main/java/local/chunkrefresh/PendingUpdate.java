@@ -54,6 +54,7 @@ final class PendingUpdate {
             return Result.SKIPPED_UNCHANGED;
         }
         try {
+            checkThere(Path.of(plan.finishedBackup()));
             Chunks.Dimension dim = Chunks.findOverworld(plan.world());
             log.accept("Finding chunks to remove...");
             Selection.Found kept = Chunks.findProtected(dim, plan.world(), plan.centers(), plan.radius(), List.of(plan.rules()),
@@ -85,12 +86,18 @@ final class PendingUpdate {
      * and played on, and no backup holds that.
      */
     static void checkNotPlayedSince(Path server, Path world, List<Path> backups) throws IOException {
+        if (!backups.stream().allMatch(Files::isDirectory)) return;   // cannot tell, and checkThere stops it
         Path level = world.resolve("level.dat");   // the game writes this each time it saves
         for (Path backup : backups) {
             Path saved = backup.resolve(server.relativize(level));
             if (Files.exists(level) ? Files.exists(saved) && Files.mismatch(level, saved) < 0 : !Files.exists(saved)) return;
         }
         throw new IOException("someone used the world after this stopped halfway");
+    }
+
+    /** The disk of the backups can be gone for a moment. Then the server must not start with half of the work done. */
+    static void checkThere(Path backup) throws IOException {
+        if (!Files.isDirectory(backup)) throw new IOException("the backup is not there. Is its disk connected? " + backup);
     }
 
     /** After a restart, the old server can need a moment to close. */

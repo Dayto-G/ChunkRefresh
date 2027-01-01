@@ -45,7 +45,7 @@ For server operators, or anyone with the permission `chunkrefresh.use`. In the c
 | **Look first** (changes nothing) | |
 | See what would get new land | `/chunkrefresh preview` |
 | Keep 2500 blocks around spawn | `/chunkrefresh preview 2500` |
-| Keep 2500 blocks around me, or around a place | `/chunkrefresh preview 2500 here` or `... 2500 300 -800` |
+| Keep 2500 blocks around me or around a place, instead of around spawn | `/chunkrefresh preview 2500 here` or `... 2500 300 -800` |
 | Open the map, here or at a place | `/chunkrefresh map` or `... map 1500 -300` |
 | Close the map | `/chunkrefresh map close` |
 | Save a detailed picture of where I stand | `/chunkrefresh map picture` |
@@ -98,7 +98,7 @@ The area around spawn stays, unless you paint **RENEW** over it: 1000 blocks, or
 | Outside the radius | Careful | Balanced | Fresh |
 | --- | --- | --- | --- |
 | Protected places, lit nether portals, opened end portals | stays | stays | stays |
-| Pets, and named, leashed or saddled mobs, also happy ghasts with a harness | stays | stays | stays |
+| Pets, and named, leashed or saddled mobs, also happy ghasts with a harness and foxes that trust someone | stays | stays | stays |
 | Places where players logged out or respawn | stays | stays | stays |
 | Roads with torches or rails, houses, placed chests, beds and doors | stays | stays | **removed** |
 | Item frames, paintings, armor stands, chest boats | stays | stays | **removed** |
@@ -202,7 +202,7 @@ Change these in `plugins/ChunkRefresh/config.yml`. The preview then also shows a
 
 ChunkRefresh, its settings and your protected places stay as they are.
 
-**Made a link to a folder since the update?** The undo removes the link, and leaves the files behind it alone.
+**Made a new link to a folder since the update?** The undo removes the link, and leaves the files behind it alone.
 
 **If the server does not start at all:** stop it and replace its files with those in `update-backups/<date>/`. Delete `plugins/ChunkRefresh/pending.properties` before you start it, or a backup from version 1.3 or older starts the update again.
 

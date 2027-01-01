@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.channels.FileChannel;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -25,7 +26,21 @@ final class SafeFiles {
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         content.writeTo(tmp);
         force(tmp);
-        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        move(tmp, file);
+    }
+
+    /** Lets a finished file take the place of another in one step. */
+    static void move(Path tmp, Path file) throws IOException {
+        try {
+            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (FileSystemException e) {
+            if (!Files.isRegularFile(file)) throw e;
+            // Docker can mount one file by itself. Nothing can take its place then, but its content can change.
+            Files.write(file, Files.readAllBytes(tmp));
+            force(file);
+            Files.setLastModifiedTime(file, Files.getLastModifiedTime(tmp));
+            Files.delete(tmp);
+        }
     }
 
     /** Copies a file with its date, and only returns once it is really on the disk. */

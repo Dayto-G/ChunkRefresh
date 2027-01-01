@@ -13,11 +13,11 @@ import java.util.regex.Pattern;
 final class KeptEntities {
     /** Also part of some generated structures, so these only count outside them. */
     private static final Pattern DECORATION = Pattern.compile("minecraft:(item_frame|glow_item_frame|painting|armor_stand|mannequin"
-        + "|(item|block|text)_display|(chest|hopper|furnace)_minecart|.*_chest_(boat|raft))");
+        + "|(item|block|text)_display|(chest|hopper|furnace)_minecart|(.*_)?chest_(boat|raft))");
 
     /** Animals that never generate with a saddle. */
     private static final Set<Object> RIDEABLE = Set.of("minecraft:horse", "minecraft:donkey", "minecraft:mule", "minecraft:camel",
-        "minecraft:pig", "minecraft:strider", "minecraft:skeleton_horse");
+        "minecraft:camel_husk", "minecraft:pig", "minecraft:strider", "minecraft:skeleton_horse", "minecraft:zombie_horse");
 
     private KeptEntities() {}
 
@@ -53,6 +53,7 @@ final class KeptEntities {
         return e.containsKey("CustomName")
             // Arrows and dropped items have an owner too. Village camels and trap horses are tame without an owner.
             || e.containsKey("Owner") && (e.containsKey("Sitting") || e.containsKey("Tame"))
+            || e.get("Trusted") instanceof List<?> friends && !friends.isEmpty()   // a fox
             || e.get("equipment") instanceof Map<?, ?> worn && (worn.containsKey("saddle") && RIDEABLE.contains(e.get("id"))
                 || worn.containsKey("body") && "minecraft:happy_ghast".equals(e.get("id")))   // its harness
             // How older versions saved a saddle. Pigs and striders without one have a 0.

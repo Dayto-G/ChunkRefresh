@@ -170,6 +170,63 @@ final class UndoTest {
         assertFalse(Files.exists(server.resolve("plugins/Other/added.yml")));
     }
 
+    /** The disk with the backups can be gone for a while. A server that starts then would open half of the old world. */
+    @Test void waitsForTheDiskOfTheBackups() throws IOException {
+        confirm(true);
+        Path blocked = server.resolve("world/region/r.0.0.mca.chunkrefresh-new/in the way");
+        write(blocked, "x");
+        assertEquals(Undo.Result.FAILED_PARTWAY, run("26.4.1"));
+        Files.delete(blocked);
+        Files.delete(blocked.getParent());
+        Files.move(server.resolve("update-backups"), server.resolve("unplugged"));
+        assertEquals(Undo.Result.FAILED_PARTWAY, run("26.4.1"));
+        Files.move(server.resolve("unplugged"), server.resolve("update-backups"));
+        assertEquals(Undo.Result.DONE, run("26.4.1"));
+        assertPutBack();
+    }
+
+    @Test void keepsThisPluginIfThePluginsFolderIsALink() throws IOException {
+        Files.move(server.resolve("plugins"), server.resolve("shared"));
+        Files.createSymbolicLink(server.resolve("plugins"), Path.of("shared"));
+        write(backup.resolve("shared/ChunkRefresh/keep.yml"), "old list");
+        confirm(true);
+        assertEquals(Undo.Result.DONE, run("26.4.1"));
+        assertTrue(Files.exists(own));
+        assertEquals("new list", Files.readString(data.resolve("keep.yml")));
+    }
+
+    @Test void putsBackThePluginsOfAServerWithinTheServer() throws IOException {
+        for (Path root : List.of(server, backup)) {
+            Files.createDirectories(root.resolve("creative/plugins"));
+            plugin(root.resolve("creative/plugins/ChunkRefresh-1.jar"));
+        }
+        confirm(true);
+        assertEquals(Undo.Result.DONE, run("26.4.1"));
+        assertTrue(Files.exists(server.resolve("creative/plugins/ChunkRefresh-1.jar")));
+    }
+
+    /** Docker can mount one file by itself. Only works with the right to mount something. */
+    @Test void changesAFileThatIsMountedByItself() throws Exception {
+        Path file = server.resolve("plugins/Other/config.yml"), real = server.resolve("real.yml");
+        write(real, "changed");
+        org.junit.jupiter.api.Assumptions.assumeTrue(system("mount", "--bind", real.toString(), file.toString()));
+        try {
+            confirm(true);
+            assertEquals(Undo.Result.DONE, run("26.4.1"));
+            assertEquals("old", Files.readString(file));
+        } finally {
+            system("umount", file.toString());
+        }
+    }
+
+    private static boolean system(String... command) throws InterruptedException {
+        try {
+            return new ProcessBuilder(command).start().waitFor() == 0;
+        } catch (IOException e) {
+            return false;   // no such program
+        }
+    }
+
     /** Someone can choose "at the next restart" and change how the server starts before that. */
     @Test void neverDeletesAStartJarChosenAfterPlanning() throws IOException {
         Path start = server.resolve("paper-new.jar");

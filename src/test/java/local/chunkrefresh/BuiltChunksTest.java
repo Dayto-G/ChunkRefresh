@@ -231,6 +231,9 @@ final class BuiltChunksTest {
         assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:cow", "CustomName", "Bessie")));
         assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:camel", "Tame", 1, "equipment", Map.of("saddle", Map.of()))));
         assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:happy_ghast", "equipment", Map.of("body", Map.of()))));
+        assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:camel_husk", "equipment", Map.of("saddle", Map.of()))));
+        assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:fox", "Trusted", List.of(new int[4]))));
+        assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:fox", "Trusted", List.of())));
         assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:camel", "Tame", 1)));
         assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:arrow", "Owner", 1)));
         assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:trader_llama", "leash", 1)));

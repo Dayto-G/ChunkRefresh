@@ -121,6 +121,8 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
             return Result.SKIPPED_UNCHANGED;
         }
         try {
+            PendingUpdate.checkThere(undo.backup);
+            PendingUpdate.checkThere(Path.of(undo.savedPresent));
             log.accept("Putting back the server from " + undo.backup + ". Do not stop the server...");
             undo.putBack(server, dataFolder, ownJar, startJar);
             Path finished = finishedUpdate(dataFolder);
@@ -133,7 +135,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
             return Result.DONE;
         } catch (IOException | RuntimeException e) {
             log.accept("UNDO FAILED PARTWAY: " + e);
-            log.accept("The next start goes on with it. How the server was just before the undo is saved in " + undo.savedPresent);
+            log.accept("The next start goes on with it. To give up, delete " + file + " and put the backup back by hand. How the server was just before the undo is saved in " + undo.savedPresent);
             return Result.FAILED_PARTWAY;
         }
     }
@@ -166,8 +168,9 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
         Path data = dataFolder.toAbsolutePath().normalize(), own = ownJar.toAbsolutePath().normalize();
         // A backup with another start jar than the one in use now must not take that away.
         List<Path> start = startJar == null || bringsPaper && Files.exists(backup.resolve(server.relativize(startJar))) ? List.of()
-            : List.of(startJar, server.resolve(server.toRealPath().relativize(startJar.toRealPath())));   // it can be a link to the real one
-        Predicate<Path> leave = f -> f.startsWith(data) || f.equals(own) || start.contains(f) || f.startsWith(server.resolve("logs")) || f.startsWith(backups) || f.startsWith(backup);
+            : List.of(startJar, inServer(startJar, server));   // it can be a link to the real one
+        Path realData = inServer(data, server), realOwn = inServer(own, server);   // the plugins folder can be a link
+        Predicate<Path> leave = f -> f.startsWith(data) || f.startsWith(realData) || f.equals(own) || f.equals(realOwn) || start.contains(f) || f.startsWith(server.resolve("logs")) || f.startsWith(backups) || f.startsWith(backup);
 
         List<Callable<Void>> copies = new ArrayList<>();
         Set<Path> inBackup = new HashSet<>();   // remembered, because a disk that drops out halfway would look like an empty backup
@@ -177,7 +180,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
                 if (leave.test(to)) return FileVisitResult.SKIP_SUBTREE;
                 inBackup.add(to);
                 if (isLinkWithin(to, server) && !data.startsWith(to)) {
-                    Path real = backup.resolve(server.toRealPath().relativize(to.toRealPath()));
+                    Path real = backup.resolve(server.relativize(inServer(to, server)));
                     if (sameFiles(d, real)) return FileVisitResult.SKIP_SUBTREE;   // it was a link then too, and the real folder gets the files
                     Files.delete(to);
                 } else if (Files.exists(to, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(to)) {
@@ -188,8 +191,9 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
                 Path to = server.resolve(backup.relativize(f));
-                if (!isThisPlugin(f)) inBackup.add(to);
-                if (!leave.test(to) && !isThisPlugin(f)) copies.add(() -> { replace(f, to, server); return null; });
+                if (isThisPlugin(f, backup)) return FileVisitResult.CONTINUE;
+                inBackup.add(to);
+                if (!leave.test(to)) copies.add(() -> { replace(f, to, server); return null; });
                 return FileVisitResult.CONTINUE;
             }
         });
@@ -206,7 +210,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
                 if (!Files.isRegularFile(f)) return FileVisitResult.CONTINUE;   // such as a pipe to the console. Backups leave those out
-                if (!leave.test(f) && (!inBackup.contains(f) || isThisPlugin(f))) Files.delete(f);
+                if (!leave.test(f) && !inBackup.contains(f)) Files.delete(f);
                 return FileVisitResult.CONTINUE;
             }
         });
@@ -224,7 +228,12 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
         }
         Path tmp = to.resolveSibling(to.getFileName() + UNFINISHED);
         SafeFiles.copy(from, tmp);
-        Files.move(tmp, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        SafeFiles.move(tmp, to);
+    }
+
+    /** Where a file really is, as a path in the server folder. */
+    private static Path inServer(Path file, Path server) throws IOException {
+        return server.resolve(server.toRealPath().relativize(file.toRealPath()));
     }
 
     private static boolean isLinkWithin(Path link, Path server) throws IOException {
@@ -251,8 +260,8 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
     }
 
     /** Whether a file is a jar of this plugin, of any version and under any name. */
-    static boolean isThisPlugin(Path jar) {
-        if (!jar.toString().endsWith(".jar") || !jar.getParent().endsWith("plugins")) return false;
+    private static boolean isThisPlugin(Path jar, Path server) {
+        if (!jar.toString().endsWith(".jar") || !jar.getParent().equals(server.resolve("plugins"))) return false;
         try (ZipFile z = new ZipFile(jar.toFile())) {
             ZipEntry e = z.getEntry("paper-plugin.yml");
             return e != null && new String(z.getInputStream(e).readAllBytes(), StandardCharsets.UTF_8).lines().anyMatch("name: ChunkRefresh"::equals);

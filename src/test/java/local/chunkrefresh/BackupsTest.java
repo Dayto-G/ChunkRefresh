@@ -126,7 +126,7 @@ final class BackupsTest {
         assertTrue(Files.exists(made.resolve("world/level.dat")));
         try (var copied = Files.list(made.resolve("update-backups"))) { assertEquals(0, copied.count()); }
         new Undo(made, server.resolve("world"), "26.3", true, disk, "").save(Undo.file(data));
-        assertEquals(Undo.Result.DONE, Undo.run(server, data, data.resolve("own.jar"), null, "26.3", s -> { }));
+        assertEquals(Undo.Result.DONE, Undo.run(server, data, Files.createFile(data.resolve("own.jar")), null, "26.3", s -> { }));
         assertEquals(List.of(FOURTH, THIRD, SECOND, FIRST), names(all()));
         assertFalse(all().getLast().locked());
     }
