@@ -197,7 +197,7 @@ Change these in `plugins/ChunkRefresh/config.yml`. The preview then also shows a
 
 **Updated twice?** `undo` goes back one update. To go back further, use `/chunkrefresh undo list` and choose the backup with the old version.
 
-**Changed your mind after an undo?** How the server was just before the undo is saved too, and is in the same list. This needs as much free disk space as the server folder.
+**Changed your mind after an undo?** How the server was just before the undo is saved too, and is in the same list. This needs free disk space, up to about as much as the server folder and the backup together. It checks that first.
 
 ChunkRefresh, its settings and your protected places stay as they are.
 

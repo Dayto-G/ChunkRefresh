@@ -1,6 +1,7 @@
 package local.chunkrefresh;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
@@ -255,17 +256,22 @@ final class Backups {
         walk(server, skip, new SimpleFileVisitor<>() {
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) { n[0] += a.size(); return FileVisitResult.CONTINUE; }
             // Files come and go while the server is running; this is also used for the preview.
-            @Override public FileVisitResult visitFileFailed(Path f, IOException e) { return FileVisitResult.CONTINUE; }
+            @Override public FileVisitResult visitFileFailed(Path f, IOException e) throws IOException {
+                if (e instanceof AccessDeniedException) throw new IOException("the server is not allowed to read " + f + ", so a backup would fail", e);
+                return FileVisitResult.CONTINUE;
+            }
         });
         return n[0];
     }
 
     static String gigabytes(long bytes) { return String.format(Locale.ROOT, "%.1f GB", bytes / 1e9); }
 
+    /** @param skip a folder to leave out, also if links lead to it. Null if there is none */
     static void walk(Path root, Path skip, SimpleFileVisitor<Path> v) throws IOException {
+        boolean skips = skip != null && Files.exists(skip);
         Files.walkFileTree(root, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new SimpleFileVisitor<>() {
             @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
-                return d.equals(skip) ? FileVisitResult.SKIP_SUBTREE : v.preVisitDirectory(d, a);
+                return skips && Files.isSameFile(d, skip) ? FileVisitResult.SKIP_SUBTREE : v.preVisitDirectory(d, a);
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException { return v.visitFile(f, a); }
             @Override public FileVisitResult visitFileFailed(Path f, IOException e) throws IOException { return v.visitFileFailed(f, e); }

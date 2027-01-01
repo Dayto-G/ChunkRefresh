@@ -50,12 +50,13 @@ record PaperChoice(PaperBuild build, String jar) {
 
     static String userAgent(ChunkRefresh plugin) { return plugin.getConfig().getString("user-agent", "ChunkRefresh/1.0"); }
 
+    /** Knows that 26.4-rc-2, which a server can run although nobody can choose it here, comes before 26.4. */
     static int compareVersions(String a, String b) {
-        String[] x = a.split("\\."), y = b.split("\\.");
+        String[] x = a.split("-")[0].split("\\."), y = b.split("-")[0].split("\\.");
         for (int i = 0; i < Math.max(x.length, y.length); i++) {
             int c = Integer.compare(i < x.length ? Integer.parseInt(x[i]) : 0, i < y.length ? Integer.parseInt(y[i]) : 0);
             if (c != 0) return c;
         }
-        return 0;
+        return Boolean.compare(!a.contains("-"), !b.contains("-"));
     }
 }

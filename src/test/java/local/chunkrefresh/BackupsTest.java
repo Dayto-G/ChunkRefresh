@@ -103,4 +103,13 @@ final class BackupsTest {
         Backups.delete(folder.resolve(SECOND), note);
         assertFalse(Files.exists(folder.resolve(FIRST + "-incomplete")));
     }
+
+    @Test void skipsItselfWhenLinksLeadToIt(@TempDir Path tmp) throws IOException {
+        Path server = Files.createDirectories(tmp.resolve("server"));
+        Files.writeString(server.resolve("a"), "a");
+        Path alias = Files.createSymbolicLink(tmp.resolve("alias"), server);
+        Path made = Backups.make(server, alias.resolve("update-backups"), "", tmp.resolve("note"), Set.of(), s -> { });
+        assertTrue(Files.exists(made.resolve("a")));
+        assertFalse(Files.exists(made.resolve("update-backups")));
+    }
 }

@@ -72,8 +72,11 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
         throw new IOException("cannot tell the Minecraft version of " + world);
     }
 
-    /** @param ownJar the jar of this plugin, which stays: the one in the backup may not know how to go on after an interruption */
-    static Result run(Path server, Path dataFolder, Path ownJar, String runningVersion, Consumer<String> log) {
+    /**
+     * @param ownJar   the jar of this plugin, which stays: the one in the backup may not know how to go on after an interruption
+     * @param startJar the jar that starts the server, or null if it is not in the server folder. It stays if the backup does not bring it
+     */
+    static Result run(Path server, Path dataFolder, Path ownJar, Path startJar, String runningVersion, Consumer<String> log) {
         Path file = file(dataFolder);
         if (!Files.exists(file)) return Result.NOTHING_PENDING;
         Undo undo;
@@ -106,7 +109,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
         }
         try {
             log.accept("Putting back the server from " + undo.backup + ". Do not stop the server...");
-            undo.putBack(server, dataFolder, ownJar);
+            undo.putBack(server, dataFolder, ownJar, startJar);
             Path finished = finishedUpdate(dataFolder);
             if (Files.exists(finished)) Files.move(finished, finished.resolveSibling("undone.properties"), StandardCopyOption.REPLACE_EXISTING);
             Files.delete(file);
@@ -124,17 +127,29 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
 
     /** Fails if there is no room for the undo, which first saves the present state. */
     static void checkSpace(Path server, Path backup, Path backups) throws IOException {
-        long largest = Math.max(Backups.folderSize(server, backups), Backups.folderSize(backup, backups));
-        long need = (long) (largest * 1.1), free = Files.getFileStore(server).getUsableSpace();
+        long need = (long) ((Backups.folderSize(server, backups) + growth(server, backup)) * 1.1), free = Files.getFileStore(server).getUsableSpace();
         if (free < need)
             throw new IOException("not enough free disk space. The undo first saves the present state. It needs " + Backups.gigabytes(need)
                 + " and there is " + Backups.gigabytes(free) + Backups.MAKE_ROOM);
     }
 
-    private void putBack(Path server, Path dataFolder, Path ownJar) throws IOException {
+    /** How much larger the server can get while files are put back. Those that are not in the backup only go at the end. */
+    private static long growth(Path server, Path backup) throws IOException {
+        long[] n = {0};
+        Backups.walk(backup, null, new SimpleFileVisitor<>() {
+            @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
+                Path now = server.resolve(backup.relativize(f));
+                n[0] += Math.max(0, a.size() - (Files.exists(now) ? Files.size(now) : 0));
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        return n[0];
+    }
+
+    private void putBack(Path server, Path dataFolder, Path ownJar, Path startJar) throws IOException {
         // The backup may hold the confirmed plan of the update, which would start the update again.
         Path data = dataFolder.toAbsolutePath().normalize(), own = ownJar.toAbsolutePath().normalize();
-        Predicate<Path> leave = f -> f.startsWith(data) || f.equals(own) || f.startsWith(server.resolve("logs")) || f.startsWith(backups);
+        Predicate<Path> leave = f -> f.startsWith(data) || f.equals(own) || !bringsPaper && f.equals(startJar) || f.startsWith(server.resolve("logs")) || f.startsWith(backups);
 
         List<Callable<Void>> copies = new ArrayList<>();
         Backups.walk(backup, null, new SimpleFileVisitor<>() {
@@ -155,6 +170,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
                 return !d.equals(server) && leave.test(d) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
+                if (!Files.isRegularFile(f)) return FileVisitResult.CONTINUE;   // such as a pipe to the console. Backups leave those out
                 if (!leave.test(f) && (!Files.exists(backup.resolve(server.relativize(f))) || isThisPlugin(f))) Files.delete(f);
                 return FileVisitResult.CONTINUE;
             }

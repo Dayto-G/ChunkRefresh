@@ -58,7 +58,7 @@ final class UndoTest {
         new Undo(backup, server.resolve("world"), "26.3", bringsPaper, server.resolve("update-backups"), "").save(Undo.file(data));
     }
 
-    private Undo.Result run(String version) { return Undo.run(server, data, own, version, s -> { }); }
+    private Undo.Result run(String version) { return Undo.run(server, data, own, server.resolve("paper.jar"), version, s -> { }); }
 
     private void assertPutBack() throws IOException {
         assertEquals("old paper", Files.readString(server.resolve("paper.jar")));
@@ -117,8 +117,34 @@ final class UndoTest {
         confirm(false);
         assertEquals(Undo.Result.WAITING_FOR_OLD_PAPER, run("26.4.1"));
         assertEquals("new chunks", Files.readString(server.resolve("world/region/r.0.0.mca")));
-        assertEquals(Undo.Result.DONE, run("26.3"));
+        assertEquals(Undo.Result.DONE, Undo.run(server, data, own, null, "26.3", s -> { }));
         assertPutBack();
+    }
+
+    /** Paper's own file names hold the build number, so after an update by hand the backup has a jar with another name. */
+    @Test void neverDeletesTheJarThatStartsTheServer() throws IOException {
+        Path start = server.resolve("paper-26.3-279.jar");
+        write(start, "newer build");
+        confirm(false);
+        assertEquals(Undo.Result.DONE, Undo.run(server, data, own, start, "26.3", s -> { }));
+        assertEquals("newer build", Files.readString(start));
+        assertPutBack();
+    }
+
+    @Test void leavesAloneWhatABackupCannotHold() throws IOException {
+        Path link = Files.createSymbolicLink(server.resolve("console"), Path.of("not-there"));
+        confirm(true);
+        run("26.4.1");
+        assertTrue(Files.isSymbolicLink(link));
+    }
+
+    /** What is not in the backup only goes at the end, so until then there must be room for both. */
+    @Test void asksForEnoughRoom() throws IOException {
+        long free = Files.getFileStore(server).getUsableSpace(), half = (long) (free * 0.55);
+        for (Path f : List.of(server.resolve("world/region/r.8.8.mca"), backup.resolve("world/region/r.7.7.mca")))
+            try (var big = new java.io.RandomAccessFile(f.toFile(), "rw")) { big.setLength(half); }   // takes no real room
+        assertTrue(assertThrows(IOException.class, () -> Undo.checkSpace(server, backup, server.resolve("update-backups")))
+            .getMessage().startsWith("not enough free disk space"));
     }
 
     /** The console is easy to miss, so the game has to say it too. */

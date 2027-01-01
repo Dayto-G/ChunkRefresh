@@ -11,7 +11,7 @@ public final class ChunkRefreshBootstrap implements PluginBootstrap {
     @Override
     public void bootstrap(BootstrapContext context) {
         Path server = Path.of("").toAbsolutePath();
-        switch (Undo.run(server, context.getDataDirectory(), context.getPluginSource(),
+        switch (Undo.run(server, context.getDataDirectory(), context.getPluginSource(), startJar(server),
             ServerBuildInfo.buildInfo().minecraftVersionId(),
             m -> context.getLogger().warn(m))) {
             case NOTHING_PENDING, SKIPPED_UNCHANGED, WAITING_FOR_OLD_PAPER -> { }
@@ -23,6 +23,15 @@ public final class ChunkRefreshBootstrap implements PluginBootstrap {
             case NOTHING_PENDING, SKIPPED_UNCHANGED, DONE_TRIM_ONLY -> { }
             case DONE_NEW_JAR -> startAgain(context, "Update done.");
             case FAILED_PARTWAY -> stop(context, "The server now stops so the world is not opened half-updated.");
+        }
+    }
+
+    /** The jar that starts this server, or null if it is not in the server folder, such as with some Docker images. */
+    private static Path startJar(Path server) {
+        try {
+            return server.resolve(ChunkRefresh.runningJar(server));
+        } catch (IOException e) {
+            return null;
         }
     }
 

@@ -140,7 +140,7 @@ public final class ChunkRefresh extends JavaPlugin {
         to.sendMessage(Component.text("The server now restarts and does the rest by itself. You do not have to do anything. "
             + "When you are back, you see here how it went."));
         to.sendMessage(Component.text("Changed your mind? ", NamedTextColor.GRAY).append(Notices.cancel(to instanceof Player)));
-        getServer().getScheduler().runTask(this, () -> countdown.start(countdownSeconds()));
+        getServer().getScheduler().runTask(this, () -> { if (isPlanned()) countdown.start(countdownSeconds()); });   // or it was just called off
     }
 
     /** What is planned, and how the last update or undo went. */
@@ -151,12 +151,17 @@ public final class ChunkRefresh extends JavaPlugin {
         notices.result().forEach(to::sendMessage);
     }
 
-    /** Calls off what waits for the next restart. */
+    private boolean isPlanned() { return Files.exists(Plan.file(getDataPath())) || Files.exists(Undo.file(getDataPath())); }
+
+    /** Calls off what waits for the next restart. Does not wait for other work, because the restart does not either. */
     void cancel(CommandSender to) {
-        background(to, () -> {
+        try {
             boolean update = Files.deleteIfExists(Plan.file(getDataPath())), undo = Files.deleteIfExists(Undo.file(getDataPath()));
-            getServer().getScheduler().runTask(this, countdown::stop);
-            to.sendMessage(undo ? "The waiting undo is cancelled." : update ? "The waiting update is cancelled." : "Nothing was waiting.");
-        });
+            countdown.stop();
+            to.sendMessage(undo ? "The waiting undo is cancelled." : update ? "The waiting update is cancelled."
+                : busy.get() ? "Nothing is waiting yet, but the previous command is still working. Try again when it is done." : "Nothing was waiting.");
+        } catch (IOException e) {
+            to.sendMessage("Not cancelled: " + Notices.reason(e));
+        }
     }
 }

@@ -36,4 +36,10 @@ final class PaperVersionsTest {
         assertEquals(List.of("26.4.1", "26.4", "26.3"),
             PaperBuild.parseVersions("{\"versions\":{\"26.4\":[\"26.4.1\",\"26.4\",\"26.4-rc-2\"],\"26.3\":[\"26.3\",\"26.3-rc-3\"]}}"));
     }
+
+    @Test void knowsReleaseCandidates() {
+        assertTrue(PaperChoice.compareVersions("26.4", "26.4-rc-2") > 0);
+        assertTrue(PaperChoice.compareVersions("26.3", "26.4-rc-2") < 0);
+        assertEquals(0, PaperChoice.compareVersions("26.4", "26.4"));
+    }
 }

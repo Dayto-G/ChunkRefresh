@@ -8,7 +8,7 @@ import java.util.List;
 /**
  * The backups of this server.
  *
- * @param folder where they are
+ * @param folder where they are. After the server folder was moved, that is no longer where the last update put them
  * @param last   the one from before the last update, even if it is gone. Null if there was no update
  * @param all    newest first
  */
@@ -17,8 +17,8 @@ record KnownBackups(Path folder, Path last, List<Backups.Backup> all) {
         Path finished = Undo.finishedUpdate(plugin.getDataPath()), folder = plugin.backupFolder(), last = null;
         if (Files.exists(finished)) {
             Plan done = Plan.load(finished);
-            folder = done.backups();
-            last = Path.of(done.finishedBackup());
+            if (done.world().equals(world)) folder = done.backups();
+            last = folder.resolve(Path.of(done.finishedBackup()).getFileName());
         }
         return new KnownBackups(folder, last, Backups.list(folder, ChunkRefresh.serverFolder(), world));
     }

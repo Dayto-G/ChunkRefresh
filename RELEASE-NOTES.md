@@ -1,4 +1,13 @@
-**Fixed in 1.10.1:** the Paper versions are now listed in order, from old to new. The recommended one is still marked.
+**Fixed in 1.10.2:**
+
+- **Undo no longer deletes the Paper file that starts your server.** That happened if its name had changed since the backup, such as from `paper-26.3-278.jar` to `paper-26.3-279.jar`. The server then ran on, but did not start the next time.
+- **Undo checks better whether the disk has enough room,** so it does not stop halfway.
+- **`/chunkrefresh cancel` always works during the countdown,** also while a preview is running.
+- **Backups are found again after you move the server folder.** They start locked.
+- **Clear message before the restart** if the server is not allowed to read one of its own files. Before, it restarted and then did nothing.
+- Undo leaves console pipes in the server folder alone, a backup folder behind a link works, and choosing a version works on a Paper release candidate.
+
+**Since 1.10.1:** the Paper versions are now listed in order, from old to new. The recommended one is still marked.
 
 **New since 1.10.0:**
 
