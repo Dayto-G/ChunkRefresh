@@ -45,10 +45,8 @@ final class PreviewCommand {
     void forget() {
         Last before = last;
         if (before != null) last = new Last(before.dim, before.scan, Map.of());
-        refreshMaps();
+        plugin.refreshMaps();
     }
-
-    private void refreshMaps() { plugin.getServer().getScheduler().runTask(plugin, plugin.walls()::refresh); }
 
     /**
      * @param level  null for all levels
@@ -106,7 +104,7 @@ final class PreviewCommand {
         Set<Long> saved = drawLevels(report, dim, selections, terrain);
         reportPaper(report, backups);
         last = new Last(dim, new MapScreen.Scan(selections, saved, terrain), plans);
-        refreshMaps();
+        plugin.refreshMaps();
         report.next(List.copyOf(plans.keySet()));
         report.lines().forEach(to::sendMessage);
     }

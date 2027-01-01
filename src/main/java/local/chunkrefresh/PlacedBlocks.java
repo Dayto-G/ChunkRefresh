@@ -141,12 +141,13 @@ final class PlacedBlocks {
             return around.values().stream().anyMatch(s -> s.boxes().stream().anyMatch(wanted));
         }
 
-        /** An unopened chest with loot, or a dungeon chest: dungeons are not saved as structures, but have a cobblestone floor. */
+        /** An unopened chest with loot, or a dungeon chest: dungeons are not saved as structures, but have a floor of (mossy) cobblestone. */
         private boolean isGeneratedChest(int x, int y, int z) {
             if (chunk.get("block_entities") instanceof List<?> list)
                 for (Object o : list)
                     if (o instanceof Map<?, ?> e && e.containsKey("LootTable") && Integer.valueOf(x).equals(e.get("x"))
                         && Integer.valueOf(y).equals(e.get("y")) && Integer.valueOf(z).equals(e.get("z"))) return true;
+            if (!dungeon && y >= COBBLESTONE_FROM_Y) return false;   // the floor of a house
             String floor = blocks.at(x, y - 1, z);
             return floor.equals("minecraft:cobblestone") || floor.equals("minecraft:mossy_cobblestone");
         }

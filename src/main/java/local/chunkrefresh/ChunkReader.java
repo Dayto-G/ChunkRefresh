@@ -18,14 +18,14 @@ import java.util.zip.Inflater;
  * hint at a player, and what the chunk looks like from above. Not thread-safe.
  *
  * <p>It reads the file in large pieces, reuses its buffers, and steps over all other data without building objects.
- * Anything unusual goes to {@link Chunks#readChunk}, which has the final say on whether a chunk is readable.
+ * Anything unusual goes to {@link Chunks#readPlayTime}, which has the final say on whether a chunk is readable.
  */
 final class ChunkReader implements AutoCloseable {
     /** Larger than the biggest chunk a region file can hold (255 sectors). */
     private static final int PIECE = 1 << 20;
     private static final byte[] TIME = ascii("InhabitedTime"), SECTIONS = ascii("sections"), Y = ascii("Y"), STATES = ascii("block_states"),
         PALETTE = ascii("palette"), DATA = ascii("data"), HEIGHTS = ascii("Heightmaps"), SURFACE = ascii("WORLD_SURFACE"),
-        SEA_FLOOR = ascii("OCEAN_FLOOR"), LOWEST = ascii("yPos");
+        SEA_FLOOR = ascii("OCEAN_FLOOR"), LOWEST = ascii("yPos"), LEVEL = ascii("Level");
     /** A height map of a world of normal height: 256 numbers of 9 bits, 7 to a long. */
     private static final int HEIGHT_LONGS = 37;
     /** How far to look down through glass, torches and the like. */
@@ -48,7 +48,6 @@ final class ChunkReader implements AutoCloseable {
     private int end;
     private boolean sawTypicalBlock;
     private boolean sawPortal;
-    private boolean sawTorch;
     // Where its sections are, for drawing it.
     private int sections;
     private int[] sectionY = new int[32];
@@ -66,7 +65,6 @@ final class ChunkReader implements AutoCloseable {
         final byte[] text;
         final boolean typical;
         final boolean portal;
-        final boolean torch;
         final boolean water;
         final boolean air;
         int color = -1;
@@ -76,7 +74,6 @@ final class ChunkReader implements AutoCloseable {
             String s = string();
             typical = PlacedBlocks.isTypical(s);
             portal = PlacedBlocks.isPortal(s);
-            torch = PlacedBlocks.isTorch(s);
             water = s.equals("minecraft:water");
             air = s.equals("minecraft:air") || s.equals("minecraft:cave_air") || s.equals("minecraft:void_air");
         }
@@ -96,23 +93,20 @@ final class ChunkReader implements AutoCloseable {
 
     /** The play time in ticks, or null if the chunk does not have one. Ask for chunks in file order. */
     Number read(int location, Path folder, int cx, int cz) throws IOException {
-        sawTypicalBlock = sawPortal = sawTorch = false;
+        sawTypicalBlock = sawPortal = false;
         sections = surfaceAt = seaFloorAt = lowestSection = 0;
         try {
             return readFast(location, folder, cx, cz);
         } catch (IOException | DataFormatException | IndexOutOfBoundsException e) {
-            sawTypicalBlock = sawPortal = sawTorch = true;   // unknown, so let the full reader look
+            sawTypicalBlock = sawPortal = true;   // unknown, so let the full reader look
             b = null;
             surfaceAt = 0;
-            return Chunks.readChunk(file, location, folder, cx, cz).get("InhabitedTime") instanceof Number n ? n : null;
+            return Chunks.readPlayTime(file, location, folder, cx, cz);
         }
     }
 
     /** Whether the last chunk read contains a name for which {@link PlacedBlocks#isTypical} holds. */
     boolean sawTypicalBlock() { return sawTypicalBlock; }
-
-    /** Whether it contains the name of a torch. */
-    boolean sawTorch() { return sawTorch; }
 
     /** Whether it contains a portal that players made. */
     boolean sawPortal() { return sawPortal; }
@@ -180,6 +174,8 @@ final class ChunkReader implements AutoCloseable {
                 if (type != 4) throw new IOException("unexpected type, handled by the full reader");
                 move(8);
                 found = longAt(at - 8);
+            } else if (type == 10 && is(name, LEVEL)) {
+                walkOld();
             } else if (terrain == null) {
                 skip(type);
             } else if (type == 9 && is(name, SECTIONS) && b[at] == 10) {
@@ -194,6 +190,17 @@ final class ChunkReader implements AutoCloseable {
             }
         }
         return found;
+    }
+
+    /** What a chunk from before Minecraft 1.18 has in "Level". */
+    private void walkOld() throws IOException {
+        for (int type; (type = next()) != 0; ) {
+            int name = at;
+            text();
+            int value = at;
+            skip(type);
+            if (type == 4 && is(name, TIME) && longAt(value) > 0) throw new IOException("handled by the full reader");
+        }
     }
 
     private void walkSection() throws IOException {
@@ -407,7 +414,6 @@ final class ChunkReader implements AutoCloseable {
                 Word w = word();
                 sawTypicalBlock |= w.typical;
                 sawPortal |= w.portal;
-                sawTorch |= w.torch;
             }
             case 9 -> {
                 int item = next();

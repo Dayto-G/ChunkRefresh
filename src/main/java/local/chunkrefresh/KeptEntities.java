@@ -55,8 +55,10 @@ final class KeptEntities {
             || e.containsKey("Owner") && (e.containsKey("Sitting") || e.containsKey("Tame"))
             || e.get("equipment") instanceof Map<?, ?> worn && (worn.containsKey("saddle") && RIDEABLE.contains(e.get("id"))
                 || worn.containsKey("body") && "minecraft:happy_ghast".equals(e.get("id")))   // its harness
-            // A wandering trader brings its llamas on a leash.
-            || e.containsKey("leash") && !"minecraft:trader_llama".equals(e.get("id"));
+            // How older versions saved a saddle. Pigs and striders without one have a 0.
+            || e.containsKey("SaddleItem") || e.get("Saddle") instanceof Number on && on.intValue() != 0
+            // A wandering trader brings its llamas on a leash. Older versions wrote it with a capital.
+            || (e.containsKey("leash") || e.containsKey("Leash")) && !"minecraft:trader_llama".equals(e.get("id"));
     }
 
     private static int floor(Object n) { return (int) Math.floor(((Number) n).doubleValue()); }

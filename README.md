@@ -89,7 +89,7 @@ Your crosshair is the mouse. Click to press a button. **To paint, hold right cli
 - **No spoilers:** the map does not mark structures that nobody explored. You see the land from above, so a village can be visible, just as on any map.
 - **RENEW renews everything you paint**, also builds, places lit with torches, portals, pets, your protected places and the area around spawn. You get a warning while painting and again before you choose. **UNDO** takes it back. Only the places where players log out or respawn always stay.
 - **UNDO on the map** only takes back a brush stroke. The command `/chunkrefresh undo` puts the whole server back.
-- Your paint is saved until the update is done. What you paint after choosing only counts if you preview and choose again.
+- Your paint is saved until the update is done. Once you have chosen, you cannot paint any more. Changed your mind? Type `/chunkrefresh cancel`, and you can paint and choose again.
 
 ## The three levels
 
@@ -98,7 +98,7 @@ The area around spawn stays, unless you paint **RENEW** over it: 1000 blocks, or
 | Outside the radius | Careful | Balanced | Fresh |
 | --- | --- | --- | --- |
 | Protected places, lit nether portals, opened end portals | stays | stays | stays |
-| Pets, and named, leashed or saddled mobs | stays | stays | stays |
+| Pets, and named, leashed or saddled mobs, also happy ghasts with a harness | stays | stays | stays |
 | Places where players logged out or respawn | stays | stays | stays |
 | Roads with torches or rails, houses, placed chests, beds and doors | stays | stays | **removed** |
 | Item frames, paintings, armor stands, chest boats | stays | stays | **removed** |
@@ -118,6 +118,7 @@ The legend in the corner of the map explains the colors that are on it. The outl
 ## Good to know
 
 - **Not everything can be recognised.** Minecraft does not save who placed a block. Protect tunnels, builds made only of natural blocks (dirt, stone, logs), and things you added inside a village or another structure.
+- **Very old land stays.** That is land where players were before Minecraft 1.18, and where nobody came since. It is saved in a way that cannot be searched for builds. Want it new? Paint **RENEW** over it.
 - **Loot chests** in structures do not keep land, and what you stored in them is lost.
 - **Only the overworld** gets new land.
 - **You choose the Paper version** each time: keep yours, take the newest stable one, or pick another newer one. An older version is not possible, because that can break your world. To go back, use `/chunkrefresh undo`.
@@ -201,6 +202,8 @@ Change these in `plugins/ChunkRefresh/config.yml`. The preview then also shows a
 
 ChunkRefresh, its settings and your protected places stay as they are.
 
+**Made a link to a folder since the update?** The undo removes the link, and leaves the files behind it alone.
+
 **If the server does not start at all:** stop it and replace its files with those in `update-backups/<date>/`. Delete `plugins/ChunkRefresh/pending.properties` before you start it, or a backup from version 1.3 or older starts the update again.
 
 </details>
@@ -215,7 +218,7 @@ Each update and each undo makes a backup. Once an update has worked and the serv
 - **Backups made before version 1.9.0 start locked**, so nothing that you already have disappears. Don't need one any more? Unlock it, then delete it.
 - **The backup of your last update** is never deleted by itself, so you can always undo that.
 - **You get a reminder** after an update if you still have locked backups, with how much room they take.
-- **Changed `backup-folder`?** Backups in the old folder stay where they are. They are not copied, listed or deleted any more.
+- **Changed `backup-folder`?** Backups in the old folder stay where they are. After the next update they are not copied, listed or deleted any more.
 - **Leave room for one more.** The new backup is made before an old one goes.
 
 To keep another number, change `keep-backups` in `plugins/ChunkRefresh/config.yml`. With `0`, no backup is ever deleted by itself. If you used an older version, that line is not in your file yet: add `keep-backups: 2` yourself. Without it, 2 is used.
@@ -225,9 +228,9 @@ To keep another number, change `keep-backups` in `plugins/ChunkRefresh/config.ym
 <details>
 <summary><b>The restart</b></summary>
 
-The server closes normally, so everything is saved. Then it starts itself again with the same start command, twice if the Paper version changes. To a start script, panel or service it looks like the server just kept running.
+The server closes normally, so everything is saved. Then it starts itself again with the same start command. It does that twice for an undo, or if the Paper version changes. To a start script, panel or service it looks like the server just kept running.
 
-In `config.yml` you can change the warning time (`restart-countdown-seconds`). With `restart-by-itself: false` you restart the server yourself. If the Paper version changes, it then stops halfway, and you start it once more.
+In `config.yml` you can change the warning time (`restart-countdown-seconds`). With `restart-by-itself: false` you restart the server yourself. If the Paper version changes, and after each undo, it then stops halfway, and you start it once more.
 
 </details>
 

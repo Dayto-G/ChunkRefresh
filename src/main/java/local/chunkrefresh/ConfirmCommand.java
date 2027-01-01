@@ -88,6 +88,7 @@ final class ConfirmCommand {
             to.sendMessage("Your preview is still there, so you can confirm again later without a new one, until the server restarts.");
             return;
         }
+        Backups.deleteUnfinished(plan.backups(), Backups.unfinishedNote(plugin.getDataPath()));   // it only takes room
         try {
             Backups.checkSpace(ChunkRefresh.serverFolder(), plan.backups());
         } catch (IOException e) {

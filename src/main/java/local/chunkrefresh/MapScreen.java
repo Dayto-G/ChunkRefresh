@@ -260,9 +260,14 @@ final class MapScreen {
         if (legend) drawLegend(out);
         if (canBrush() && !brushUsed) drawBrushHelp(out);
         long[] n = counts();
-        text(out, n[0] + " NEW", MAP + 6, HEIGHT - 94, 0xff6b5c);
-        text(out, n[1] + " STAY", MAP + 6, HEIGHT - 76, 0x5fd08a);
+        text(out, brief(n[0]) + " NEW", MAP + 6, HEIGHT - 94, 0xff6b5c);
+        text(out, brief(n[1]) + " STAY", MAP + 6, HEIGHT - 76, 0x5fd08a);
         return out;
+    }
+
+    /** At most 5 characters, because the panel has room for 10. */
+    private static String brief(long n) {
+        return n < 100_000 ? String.valueOf(n) : n < 10_000_000 ? n / 1000 + "K" : n / 1_000_000 + "M";
     }
 
     private void drawBrushHelp(int[] out) {
@@ -444,8 +449,9 @@ final class MapScreen {
             .replace("kept: ", "stays, ").replace("removed: ", "becomes new land, ");
     }
 
+    /** What does not fit on the right is left out, or it would come back on the left. */
     private static void fill(int[] out, int x, int y, int w, int h, int color) {
-        for (int j = y; j < y + h; j++) Arrays.fill(out, j * WIDTH + x, j * WIDTH + x + w, color);
+        for (int j = y; j < y + h; j++) Arrays.fill(out, j * WIDTH + Math.min(x, WIDTH), j * WIDTH + Math.min(x + w, WIDTH), color);
     }
 
     private static void onMap(int[] out, int x, int y, int color) { if (onMap(x, y)) out[y * WIDTH + x] = color; }

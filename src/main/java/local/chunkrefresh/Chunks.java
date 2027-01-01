@@ -102,8 +102,8 @@ final class Chunks {
         final Map<Kind, Set<Long>> found = new EnumMap<>(Kind.class);
         /** Chunks with so few placed blocks that it depends on the chunks around them. */
         final Set<Long> few = ConcurrentHashMap.newKeySet();
-        /** Chunks that stay for their play time and also hold placed blocks. That does not change what stays, only what the renew brush may take. */
-        final Set<Long> playedAndBuilt = ConcurrentHashMap.newKeySet();
+        /** Chunks within the radius with placed blocks, because a road or a house can go on outside it. */
+        final Set<Long> builtNear = ConcurrentHashMap.newKeySet();
         /** How many torches players left under the ground, also within the radius, because a cave can go on there. */
         final Map<Long, Integer> caveTorches = new ConcurrentHashMap<>();
         /** How many torches are in each generated structure. */
@@ -118,15 +118,19 @@ final class Chunks {
 
         void add(Kind kind, int cx, int cz) { found.get(kind).add(key(cx, cz)); }
 
-        void addTorches(PlacedBlocks.Look look, int cx, int cz) {
+        /** Also for chunks within the radius, because what someone lit there can go on outside it. */
+        void addLit(PlacedBlocks.Look look, int cx, int cz) {
             if (look.caveTorches() > 0) caveTorches.put(key(cx, cz), look.caveTorches());
             look.inStructures().forEach((structure, n) -> structureTorches.merge(structure, n, Integer::sum));
+            if (look.stairs() == LitCaves.Stairs.WHOLE) stairs.add(key(cx, cz));
+            if (look.stairs() == LitCaves.Stairs.PART) partsOfStairs.add(key(cx, cz));
         }
 
         Selection.Found withBuffers(Structures structures) {
             // A torch by itself is not a build, but torches along a road are close to each other.
             Set<Long> signs = new HashSet<>(few);
             signs.addAll(found.get(Kind.BUILT));
+            signs.addAll(builtNear);
             for (long k : few) if (hasNeighbor(signs, k, 2)) found.get(Kind.BUILT).add(k);
             LitCaves.addParts(stairs, partsOfStairs);
             Set<Long> lit = found.get(Kind.LIT);
@@ -139,7 +143,9 @@ final class Chunks {
                 boolean placed = kind == Kind.BUILT || kind == Kind.LIT;
                 addWithBuffer(all, chunks, kind, placed ? rules.placedBuffer() : rules.buffer());
             });
-            Set<Long> owned = new HashSet<>(playedAndBuilt);
+            // Even a single torch tells the renew brush that players did something where they spent a long time.
+            Set<Long> owned = new HashSet<>(few);
+            owned.retainAll(found.get(Kind.PLAYED));
             found.forEach((kind, chunks) -> { if (kind != Kind.PLAYED) owned.addAll(chunks); });
             return new Selection.Found(all, owned, found.get(Kind.PLAYER));
         }
@@ -155,8 +161,8 @@ final class Chunks {
         Structures structures = new Structures(dim.region);
         PlacedBlocks placed = new PlacedBlocks(structures);
         List<Callable<Void>> jobs = new ArrayList<>();
-        if (terrain != null || rules.stream().anyMatch(r -> r.minutes() > 0 || r.builds() != Rules.Builds.NONE))
-            eachRegion(dim.region, (file, rx, rz) -> jobs.add(() -> { scan(file, rx, rz, centers, radius, all, placed, terrain); return null; }));
+        // Whatever the rules say: chunks that cannot be read have to be found, or they would be removed.
+        eachRegion(dim.region, (file, rx, rz) -> jobs.add(() -> { scan(file, rx, rz, centers, radius, all, placed, terrain); return null; }));
         if (rules.stream().anyMatch(r -> r.entities() != Rules.Entities.NONE))
             eachRegion(dim.entities, (file, rx, rz) -> jobs.add(() -> {
                 KeptEntities.scan(file, rx, rz, centers, radius, structures, (cx, cz, decorationsOnly) -> {
@@ -169,7 +175,7 @@ final class Chunks {
             }));
         runAll(jobs, threads, progress);
         int unreadable = all.getFirst().found.get(Kind.UNREADABLE).size();
-        if (unreadable > 0) log.accept(unreadable + " far chunks could not be read and will be kept.");
+        if (unreadable > 0) log.accept(unreadable + " far chunks could not be read, or are still saved as before Minecraft 1.18, and will be kept.");
         for (double[] p : playerPositions(world, log))
             for (Seeds s : all) s.add(Kind.PLAYER, Math.floorDiv((int) Math.floor(p[0]), 16), Math.floorDiv((int) Math.floor(p[1]), 16));
         return all.stream().map(s -> s.withBuffers(structures)).toList();
@@ -195,11 +201,11 @@ final class Chunks {
     private static void scan(Path file, int rx, int rz, double[][] centers, double radius, List<Seeds> all, PlacedBlocks placed,
                              Terrain terrain) throws IOException {
         try (RandomAccessFile f = new RandomAccessFile(file.toFile(), "r"); ChunkReader reader = new ChunkReader(terrain)) {
-            boolean lookForTorches = all.stream().anyMatch(s -> s.rules.looksForBlocks());
+            boolean lookForBlocks = all.stream().anyMatch(s -> s.rules.looksForBlocks());
             List<long[]> todo = new ArrayList<>();   // {location, chunk x, chunk z, 1 if within the radius}
             eachChunk(f, rx, rz, (location, cx, cz) -> {
                 boolean near = inside(cx, cz, centers, radius);
-                if (!near || terrain != null || lookForTorches) todo.add(new long[] {location & 0xffffffffL, cx, cz, near ? 1 : 0});
+                if (!near || terrain != null || lookForBlocks) todo.add(new long[] {location & 0xffffffffL, cx, cz, near ? 1 : 0});
             });
             todo.sort(Comparator.comparingLong(c -> c[0]));
             reader.open(f);
@@ -210,10 +216,14 @@ final class Chunks {
                     reader.draw(cx, cz);
                     boolean visited = t != null && t.longValue() > 0;
                     if (c[3] == 1) {
-                        if (!visited || !lookForTorches || !reader.sawTorch()) continue;
+                        if (!visited || !lookForBlocks || !reader.sawTypicalBlock()) continue;
                         Map<String, Object> chunk = reader.tags((int) c[0], file.getParent(), cx, cz, PlacedBlocks.TAGS);
                         PlacedBlocks.Look look = placed.look(chunk, cx, cz, true, Rules.Builds.CLEAR);
-                        for (Seeds s : all) if (s.rules.looksForBlocks()) s.addTorches(look, cx, cz);
+                        for (Seeds s : all) {
+                            if (!s.rules.looksForBlocks()) continue;
+                            s.addLit(look, cx, cz);
+                            if (look.found() != PlacedBlocks.Found.NOTHING) s.builtNear.add(key(cx, cz));
+                        }
                         continue;
                     }
                     Map<String, Object> chunk = null;
@@ -227,13 +237,7 @@ final class Chunks {
                         if (chunk == null) chunk = reader.tags((int) c[0], file.getParent(), cx, cz, PlacedBlocks.TAGS);
                         if (looks[builds.ordinal()] == null) looks[builds.ordinal()] = placed.look(chunk, cx, cz, visited, builds);
                         PlacedBlocks.Look look = looks[builds.ordinal()];
-                        s.addTorches(look, cx, cz);
-                        if (look.stairs() == LitCaves.Stairs.WHOLE) s.stairs.add(key(cx, cz));
-                        if (look.stairs() == LitCaves.Stairs.PART) s.partsOfStairs.add(key(cx, cz));
-                        if (played) {
-                            if (look.found() != PlacedBlocks.Found.NOTHING) s.playedAndBuilt.add(key(cx, cz));
-                            continue;
-                        }
+                        s.addLit(look, cx, cz);
                         switch (look.found()) {
                             case PORTAL -> s.add(Kind.PORTAL, cx, cz);
                             case PLACED -> s.add(Kind.BUILT, cx, cz);
@@ -364,8 +368,15 @@ final class Chunks {
         return counts;
     }
 
-    static Map<String, Object> readChunk(RandomAccessFile f, int loc, Path dir, int cx, int cz) throws IOException {
-        return readChunk(f, loc, dir, cx, cz, Set.of("InhabitedTime"));
+    /**
+     * The play time of a chunk in ticks, or null if it does not have one. Chunks that no game since 1.18 loaded keep everything
+     * in "Level". What players built in those cannot be seen here, so a visited one counts as unreadable.
+     */
+    static Number readPlayTime(RandomAccessFile f, int loc, Path dir, int cx, int cz) throws IOException {
+        Map<String, Object> chunk = readChunk(f, loc, dir, cx, cz, Set.of("InhabitedTime", "Level"));
+        if (chunk.get("Level") instanceof Map<?, ?> old && old.get("InhabitedTime") instanceof Long t && t > 0)
+            throw new IOException("saved before Minecraft 1.18");
+        return chunk.get("InhabitedTime") instanceof Number n ? n : null;
     }
 
     static Map<String, Object> readChunk(RandomAccessFile f, int loc, Path dir, int cx, int cz, Set<String> tags) throws IOException {

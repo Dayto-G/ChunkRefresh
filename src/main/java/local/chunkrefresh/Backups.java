@@ -198,8 +198,10 @@ final class Backups {
             }
         });
         try {
-            Chunks.runAll(files.stream().<Callable<Path>>map(f -> () ->
-                Files.copy(f, partial.resolve(server.relativize(f)), StandardCopyOption.COPY_ATTRIBUTES)).toList(), COPY_THREADS, p -> { });
+            Chunks.runAll(files.stream().<Callable<Void>>map(f -> () -> {
+                SafeFiles.copy(f, partial.resolve(server.relativize(f)));
+                return null;
+            }).toList(), COPY_THREADS, p -> { });
         } catch (IOException e) {
             deleteUnfinished(backups, note);
             throw e;
@@ -220,7 +222,7 @@ final class Backups {
      * Removes what is left of a backup of this server after making or deleting it was interrupted. It is as large as the server and of no use.
      * Other servers can use the same folder, so this only touches the one that is written down in the note.
      */
-    private static void deleteUnfinished(Path backups, Path note) {
+    static void deleteUnfinished(Path backups, Path note) {
         try {
             if (!Files.exists(note)) return;
             Path folder = backups.resolve(Files.readString(note).strip());

@@ -1,16 +1,19 @@
 package local.chunkrefresh;
 
 import java.io.IOException;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -18,6 +21,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -40,6 +44,8 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
     enum Result { NOTHING_PENDING, WAITING_FOR_OLD_PAPER, SKIPPED_UNCHANGED, DONE, FAILED_PARTWAY }
 
     private static final String UNFINISHED = ".chunkrefresh-new";
+    /** In bytes. Other programs can write something while this looks at both disks. */
+    private static final long SAME_ROOM = 10_000_000;
 
     static Path file(Path dataFolder) { return dataFolder.resolve("undo.properties"); }
 
@@ -80,7 +86,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
     static Result run(Path server, Path dataFolder, Path ownJar, Path startJar, String runningVersion, Consumer<String> log) {
         Path file = file(dataFolder);
         if (!Files.exists(file)) return Result.NOTHING_PENDING;
-        Undo undo;
+        Undo undo = null;
         try {
             undo = load(file);
             if (undo.savedPresent.isEmpty()) {
@@ -92,15 +98,21 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
                 PendingUpdate.waitUntilUnused(undo.world, log);
                 if (!Files.isDirectory(undo.backup.resolve(server.relativize(undo.world))))
                     throw new IOException("the backup is gone or has no world: " + undo.backup);
+                Backups.deleteUnfinished(undo.backups, Backups.unfinishedNote(dataFolder));   // an interrupted start left it, and it takes room
                 checkSpace(server, undo.backup, undo.backups);
                 undo = undo.withSavedPresent(Backups.make(server, undo.backups, "-before-undo",
                     Backups.unfinishedNote(dataFolder), Set.of(file.toAbsolutePath()), log));
                 undo.save(file);
+            } else {
+                PendingUpdate.checkNotPlayedSince(server, undo.world, List.of(Path.of(undo.savedPresent), undo.backup));
             }
         } catch (IOException | RuntimeException e) {
-            log.accept("UNDO CANCELLED, nothing was changed: " + e);
-            Notices.keep(dataFolder, "The undo did NOT happen. Nothing was changed.\nReason: " + Notices.reason(e)
-                + "\nSolve that, then run /chunkrefresh undo again.");
+            boolean unchanged = undo == null || undo.savedPresent.isEmpty();
+            String partly = unchanged ? "" : "\nAn earlier start may already have put back a part. How the server was before that is saved in "
+                + undo.savedPresent;
+            log.accept((unchanged ? "UNDO CANCELLED, nothing was changed: " : "UNDO STOPPED: ") + e + partly);
+            Notices.keep(dataFolder, (unchanged ? "The undo did NOT happen. Nothing was changed." : "The undo did NOT finish.")
+                + "\nReason: " + Notices.reason(e) + partly + "\nSolve that, then run /chunkrefresh undo again.");
             try {
                 Files.move(file, file.resolveSibling("cancelled-undo.properties"), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e2) {
@@ -129,7 +141,9 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
     /** Fails if there is no room for the undo, which first saves the present state. */
     static void checkSpace(Path server, Path backup, Path backups) throws IOException {
         long present = Backups.folderSize(server, backups), growth = growth(server, backup);
-        boolean oneDisk = Files.getFileStore(server).equals(Files.getFileStore(backups));
+        // Parts of one disk, such as two Docker volumes, look like disks of their own. But they have just as much room left.
+        long difference = Files.getFileStore(server).getUsableSpace() - Files.getFileStore(backups).getUsableSpace();
+        boolean oneDisk = Math.abs(difference) < SAME_ROOM;
         Backups.needRoom(backups, oneDisk ? present + growth : present, "The undo first saves the present state. That");
         if (!oneDisk) Backups.needRoom(server, growth, "Putting the backup back");
     }
@@ -150,18 +164,31 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
     private void putBack(Path server, Path dataFolder, Path ownJar, Path startJar) throws IOException {
         // The backup may hold the confirmed plan of the update, which would start the update again.
         Path data = dataFolder.toAbsolutePath().normalize(), own = ownJar.toAbsolutePath().normalize();
-        List<Path> start = bringsPaper || startJar == null ? List.of()
+        // A backup with another start jar than the one in use now must not take that away.
+        List<Path> start = startJar == null || bringsPaper && Files.exists(backup.resolve(server.relativize(startJar))) ? List.of()
             : List.of(startJar, server.resolve(server.toRealPath().relativize(startJar.toRealPath())));   // it can be a link to the real one
         Predicate<Path> leave = f -> f.startsWith(data) || f.equals(own) || start.contains(f) || f.startsWith(server.resolve("logs")) || f.startsWith(backups) || f.startsWith(backup);
 
         List<Callable<Void>> copies = new ArrayList<>();
+        Set<Path> inBackup = new HashSet<>();   // remembered, because a disk that drops out halfway would look like an empty backup
         Backups.walk(backup, null, new SimpleFileVisitor<>() {
             @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
-                Files.createDirectories(server.resolve(backup.relativize(d)));
+                Path to = server.resolve(backup.relativize(d));
+                if (leave.test(to)) return FileVisitResult.SKIP_SUBTREE;
+                inBackup.add(to);
+                if (isLinkWithin(to, server) && !data.startsWith(to)) {
+                    Path real = backup.resolve(server.toRealPath().relativize(to.toRealPath()));
+                    if (sameFiles(d, real)) return FileVisitResult.SKIP_SUBTREE;   // it was a link then too, and the real folder gets the files
+                    Files.delete(to);
+                } else if (Files.exists(to, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(to)) {
+                    Files.delete(to);
+                }
+                Files.createDirectories(to);
                 return FileVisitResult.CONTINUE;
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
                 Path to = server.resolve(backup.relativize(f));
+                if (!isThisPlugin(f)) inBackup.add(to);
                 if (!leave.test(to) && !isThisPlugin(f)) copies.add(() -> { replace(f, to, server); return null; });
                 return FileVisitResult.CONTINUE;
             }
@@ -169,12 +196,17 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
         Chunks.runAll(copies, Backups.COPY_THREADS, p -> { });
 
         Backups.walk(server, backups, new SimpleFileVisitor<>() {
-            @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
-                return !d.equals(server) && leave.test(d) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+            @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
+                if (d.equals(server)) return FileVisitResult.CONTINUE;
+                if (leave.test(d)) return FileVisitResult.SKIP_SUBTREE;
+                if (!Files.isSymbolicLink(d)) return FileVisitResult.CONTINUE;
+                if (!inBackup.contains(d)) Files.delete(d);   // only the link, because the files in there are not part of this folder
+                else if (!isLinkWithin(d, server)) return FileVisitResult.CONTINUE;
+                return FileVisitResult.SKIP_SUBTREE;
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
                 if (!Files.isRegularFile(f)) return FileVisitResult.CONTINUE;   // such as a pipe to the console. Backups leave those out
-                if (!leave.test(f) && (!Files.exists(backup.resolve(server.relativize(f))) || isThisPlugin(f))) Files.delete(f);
+                if (!leave.test(f) && (!inBackup.contains(f) || isThisPlugin(f))) Files.delete(f);
                 return FileVisitResult.CONTINUE;
             }
         });
@@ -185,15 +217,37 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
      * the server makes place for the file itself, because what it points to now can go, such as a newer Paper jar.
      */
     private static void replace(Path from, Path to, Path server) throws IOException {
-        boolean linkWithin = Files.isSymbolicLink(to) && Files.exists(to) && to.toRealPath().startsWith(server.toRealPath());
-        if (Files.exists(to) && !linkWithin) {
+        if (Files.isDirectory(to, LinkOption.NOFOLLOW_LINKS)) deleteFolder(to);
+        if (Files.isRegularFile(to) && !isLinkWithin(to, server)) {
             if (Files.getLastModifiedTime(to).equals(Files.getLastModifiedTime(from)) && Files.mismatch(from, to) < 0) return;
             to = to.toRealPath();   // write through links
         }
         Path tmp = to.resolveSibling(to.getFileName() + UNFINISHED);
-        Files.copy(from, tmp, StandardCopyOption.COPY_ATTRIBUTES, StandardCopyOption.REPLACE_EXISTING);
-        try (FileChannel c = FileChannel.open(tmp, StandardOpenOption.READ)) { c.force(true); }
+        SafeFiles.copy(from, tmp);
         Files.move(tmp, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static boolean isLinkWithin(Path link, Path server) throws IOException {
+        return Files.isSymbolicLink(link) && Files.exists(link) && link.toRealPath().startsWith(server.toRealPath());
+    }
+
+    private static void deleteFolder(Path folder) throws IOException {
+        List<Path> all;
+        try (Stream<Path> s = Files.walk(folder)) { all = s.sorted(Comparator.reverseOrder()).toList(); }
+        for (Path p : all) Files.delete(p);
+    }
+
+    /** Whether two folders of a backup are copies of one folder. Copies keep the date of each file. */
+    private static boolean sameFiles(Path a, Path b) throws IOException {
+        return Files.isDirectory(b) && dates(a).equals(dates(b));
+    }
+
+    private static Map<Path, FileTime> dates(Path folder) throws IOException {
+        Map<Path, FileTime> out = new HashMap<>();
+        List<Path> files;
+        try (Stream<Path> s = Files.walk(folder)) { files = s.filter(Files::isRegularFile).toList(); }
+        for (Path f : files) out.put(folder.relativize(f), Files.getLastModifiedTime(f));
+        return out;
     }
 
     /** Whether a file is a jar of this plugin, of any version and under any name. */

@@ -36,13 +36,16 @@ final class PendingUpdate {
                 Chunks.findOverworld(backup.resolve(server.relativize(plan.world())));   // never remove what is not in the backup
                 plan = plan.withBackup(backup);
                 plan.save(file);
+            } else {
+                checkNotPlayedSince(server, plan.world(), List.of(Path.of(plan.finishedBackup())));
             }
         } catch (IOException | RuntimeException e) {
-            log.accept(plan == null || plan.finishedBackup().isEmpty() ? "UPDATE CANCELLED, nothing was changed: " + e
-                : "UPDATE STOPPED: " + e + ". An earlier start may already have removed chunks. Backup of the server before the update: "
-                    + plan.finishedBackup());
-            Notices.keep(dataFolder, "The update did NOT happen.\nReason: " + Notices.reason(e)
-                + "\nSolve that, then run /chunkrefresh preview and choose again.");
+            boolean unchanged = plan == null || plan.finishedBackup().isEmpty();
+            String partly = unchanged ? "" : "\nAn earlier start may already have removed chunks. Backup of the server before the update: "
+                + plan.finishedBackup();
+            log.accept((unchanged ? "UPDATE CANCELLED, nothing was changed: " : "UPDATE STOPPED: ") + e + partly);
+            Notices.keep(dataFolder, (unchanged ? "The update did NOT happen." : "The update did NOT finish.") + "\nReason: " + Notices.reason(e)
+                + partly + "\nSolve that, then run /chunkrefresh preview and choose again.");
             try {
                 Files.move(file, file.resolveSibling("cancelled.properties"), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e2) {
@@ -75,6 +78,19 @@ final class PendingUpdate {
             log.accept("The next start tries again. To give up, delete " + file + " and put the backup back by hand: " + plan.finishedBackup());
             return Result.FAILED_PARTWAY;
         }
+    }
+
+    /**
+     * Going on with work that stopped halfway is only safe while the world is as it was. Someone can have taken the plugin out
+     * and played on, and no backup holds that.
+     */
+    static void checkNotPlayedSince(Path server, Path world, List<Path> backups) throws IOException {
+        Path level = world.resolve("level.dat");   // the game writes this each time it saves
+        for (Path backup : backups) {
+            Path saved = backup.resolve(server.relativize(level));
+            if (Files.exists(level) ? Files.exists(saved) && Files.mismatch(level, saved) < 0 : !Files.exists(saved)) return;
+        }
+        throw new IOException("someone used the world after this stopped halfway");
     }
 
     /** After a restart, the old server can need a moment to close. */

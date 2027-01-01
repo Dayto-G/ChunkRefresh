@@ -21,14 +21,15 @@ final class KeepList {
         YamlConfiguration yaml = new YamlConfiguration();
         try {
             yaml.load(file);
-            for (String s : yaml.getStringList("areas")) {
-                String[] p = s.split(",");
+            if (!yaml.isList("areas")) throw new IllegalArgumentException();
+            for (Object o : yaml.getList("areas")) {
+                String[] p = String.valueOf(o).split(",");
                 if (p.length != 3) throw new IllegalArgumentException();
                 out.add(new Area(Integer.parseInt(p[0].trim()), Integer.parseInt(p[1].trim()), Integer.parseInt(p[2].trim())));
             }
         } catch (InvalidConfigurationException | IllegalArgumentException e) {
             // Never carry on without an area that was meant to be kept.
-            throw new IOException(file.getName() + " is damaged. Each area must look like \"100,-200,64\".", e);
+            throw new IOException(file.getName() + " is damaged. It must look like this, with x, z and the radius of each area: areas: [\"100,-200,64\"]", e);
         }
         return out;
     }

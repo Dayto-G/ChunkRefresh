@@ -74,7 +74,7 @@ final class UndoTest {
         assertFalse(Files.exists(Plan.file(data)));
         assertFalse(Files.exists(Undo.file(data)));
         assertEquals("new log", Files.readString(server.resolve("logs/latest.log")));
-        try (Stream<Path> all = Files.walk(server)) { assertTrue(all.noneMatch(p -> p.toString().endsWith("-new"))); }
+        try (Stream<Path> all = Files.walk(server)) { assertTrue(all.noneMatch(p -> p.toString().endsWith("-new") && !p.startsWith(server.resolve("update-backups")))); }
     }
 
     private Path savedPresent() throws IOException {
@@ -99,9 +99,8 @@ final class UndoTest {
 
     @Test void goesOnAfterAnInterruption() throws IOException {
         confirm(true);
-        Path blocked = server.resolve("world/region/r.0.0.mca");
-        Files.delete(blocked);
-        write(blocked.resolve("in the way"), "a folder where a file must go");
+        Path blocked = server.resolve("world/region/r.0.0.mca.chunkrefresh-new");
+        write(blocked.resolve("in the way"), "a folder where the copy must go");
         assertEquals(Undo.Result.FAILED_PARTWAY, run("26.4.1"));
         assertTrue(Files.exists(server.resolve("paper.jar")) && Files.exists(own));
         assertTrue(Files.exists(server.resolve("world/region/r.9.9.mca")), "nothing is deleted before everything is back");
@@ -111,6 +110,73 @@ final class UndoTest {
         assertEquals(Undo.Result.DONE, run("26.3"));
         assertPutBack();
         savedPresent();
+    }
+
+    /** Someone took the plugin out to get the server running, played on, and put it back. No backup holds what they built. */
+    @Test void doesNotGoOnInAWorldThatWasPlayedIn() throws IOException {
+        write(server.resolve("world/level.dat"), "26.4.1");
+        write(backup.resolve("world/level.dat"), "26.3");
+        confirm(true);
+        Path blocked = server.resolve("world/region/r.0.0.mca.chunkrefresh-new/in the way");
+        write(blocked, "x");
+        assertEquals(Undo.Result.FAILED_PARTWAY, run("26.4.1"));
+        Files.delete(blocked);
+        Files.delete(blocked.getParent());
+        write(server.resolve("world/level.dat"), "saved again by the game");
+        write(server.resolve("world/region/r.7.7.mca"), "built since");
+        assertEquals(Undo.Result.SKIPPED_UNCHANGED, run("26.4.1"));
+        assertEquals("built since", Files.readString(server.resolve("world/region/r.7.7.mca")));
+        String told = Files.readString(data.resolve("last-result.txt"));
+        assertTrue(told.startsWith("The undo did NOT finish.\nReason: someone used the world") && told.contains(savedPresent().toString()), told);
+    }
+
+    @Test void putsBackAFileWhereAFolderIsNowAndTheOtherWayRound() throws IOException {
+        write(backup.resolve("plugins/Other/data"), "a file");
+        write(server.resolve("plugins/Other/data/x.yml"), "now a folder");
+        write(backup.resolve("plugins/Other/store/x.yml"), "a folder");
+        write(server.resolve("plugins/Other/store"), "now a file");
+        confirm(true);
+        assertEquals(Undo.Result.DONE, run("26.4.1"));
+        assertEquals("a file", Files.readString(server.resolve("plugins/Other/data")));
+        assertEquals("a folder", Files.readString(server.resolve("plugins/Other/store/x.yml")));
+    }
+
+    /** People share a folder between plugins, or with a web server. Deleting through such a link would empty the real one. */
+    @Test void deletesNothingBehindALinkToAFolder(@TempDir Path website) throws IOException {
+        write(website.resolve("index.html"), "site");
+        for (Path root : List.of(server, backup)) write(root.resolve("plugins/Other/shared/house"), "house");
+        write(backup.resolve("plugins/Replaced/own"), "a folder of its own back then");
+        Files.createSymbolicLink(server.resolve("plugins/web"), website);
+        for (String name : List.of("Added", "Replaced")) Files.createSymbolicLink(server.resolve("plugins/" + name), Path.of("Other/shared"));
+        confirm(true);
+        assertEquals(Undo.Result.DONE, run("26.4.1"));
+        assertEquals("site", Files.readString(website.resolve("index.html")));
+        assertEquals("house", Files.readString(server.resolve("plugins/Other/shared/house")));
+        assertEquals("a folder of its own back then", Files.readString(server.resolve("plugins/Replaced/own")));
+        assertFalse(Files.exists(server.resolve("plugins/web")) || Files.exists(server.resolve("plugins/Added")));
+    }
+
+    /** Backups hold the files and not the link, so this folder is in there twice. */
+    @Test void keepsALinkToAFolderThatWasThereBefore() throws IOException {
+        Path link = server.resolve("plugins/link");
+        Files.createSymbolicLink(link, Path.of("Other"));
+        write(backup.resolve("plugins/link/config.yml"), "old");
+        Files.setLastModifiedTime(backup.resolve("plugins/link/config.yml"), Files.getLastModifiedTime(backup.resolve("plugins/Other/config.yml")));
+        write(server.resolve("plugins/Other/added.yml"), "added later");
+        confirm(true);
+        assertEquals(Undo.Result.DONE, run("26.4.1"));
+        assertTrue(Files.isSymbolicLink(link));
+        assertEquals("old", Files.readString(link.resolve("config.yml")));
+        assertFalse(Files.exists(server.resolve("plugins/Other/added.yml")));
+    }
+
+    /** Someone can choose "at the next restart" and change how the server starts before that. */
+    @Test void neverDeletesAStartJarChosenAfterPlanning() throws IOException {
+        Path start = server.resolve("paper-new.jar");
+        confirm(true);
+        write(start, "newer");
+        assertEquals(Undo.Result.DONE, Undo.run(server, data, own, start, "26.4.1", s -> { }));
+        assertEquals("newer", Files.readString(start));
     }
 
     @Test void waitsForTheOldPaperIfTheBackupDoesNotBringIt() throws IOException {

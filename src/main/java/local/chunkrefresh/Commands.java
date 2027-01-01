@@ -92,7 +92,7 @@ final class Commands implements BasicCommand {
             case "keep" -> { return keep(to, words); }
             case "unkeep" -> {
                 if (count != 1) return false;
-                keep.remove(to, whole(words.getFirst(), KEEP_EXAMPLE));
+                keep.remove(to, whole(words.getFirst(), "/chunkrefresh unkeep 2"));
             }
             case "confirm" -> {
                 Set<String> agreed = new HashSet<>();

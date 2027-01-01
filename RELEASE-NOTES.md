@@ -1,3 +1,30 @@
+**Fixed in 1.10.3,** after two big bug checks of everything:
+
+**What stays and what goes**
+
+- **Very old bases are no longer removed.** Land where players were before Minecraft 1.18, and where nobody came since, looked empty to the plugin. It now stays.
+- **Roads and stairways are no longer cut off at the edge of the radius** because the rest of them is inside it.
+- **Houses with a cobblestone floor** are no longer mistaken for a dungeon.
+- **Small things next to a base** where you played for hours are kept too, just as next to other builds.
+- **Kept now too:** happy ghasts with a harness, saddled skeleton horses, and saddled or leashed mobs that were saved by an older Minecraft version.
+- With your own numbers in `config.yml`, land that cannot be read always stays, just as the preview says.
+
+**Backups and undo**
+
+- **The backup is never empty any more.** That happened if the folder of an older backup stood directly in the server folder. The update now also checks the backup before it removes anything.
+- **Undo leaves files behind links to folders alone,** and a server that starts through a link, such as `paper.jar`, still starts afterwards.
+- **Undo brings back the old plugins at once.** Before, newer plugins could run one time on the old data.
+- **Undo no longer gets stuck** if a file became a folder since the backup, or the other way round.
+- **Better check of the disk space,** also with the backups on another disk or in another Docker volume, and after a power cut.
+- **Power cuts:** a backup is now really on the disk before anything is removed.
+- **If an update or undo stopped halfway and someone played on since,** it no longer goes on by itself. You are told where the backup is.
+- After you change `backup-folder`, the backup from just before an undo is in the list, and **keep it** locks the right one.
+
+**Messages**
+
+- After you have chosen, the map tells you that painting no longer changes anything. To change it, use `/chunkrefresh cancel` first.
+- Clearer messages when something stops halfway, when you start the server yourself, and when `keep.yml` has a mistake in it.
+
 **Fixed in 1.10.2:**
 
 - **Undo no longer deletes the Paper file that starts your server.** That happened if its name had changed since the backup, such as from `paper-26.3-278.jar` to `paper-26.3-279.jar`. The server then ran on, but did not start the next time.

@@ -57,8 +57,8 @@ final class MapWall implements Listener {
         /** The last preview, or null. */
         MapScreen.Scan scan();
 
-        /** Whether the last preview can still be confirmed. */
-        boolean canConfirm();
+        /** Why it makes no sense to paint or choose now, or null if it does. */
+        String problem();
 
         Painting painting();
 
@@ -281,7 +281,7 @@ final class MapWall implements Listener {
 
     void closeAll() { List.copyOf(walls.values()).forEach(w -> close(w.player)); }
 
-    /** Call after a new preview, or once the last one cannot be confirmed any more. */
+    /** Call after a new preview, or once it changes whether someone can paint. */
     void refresh() {
         for (Wall wall : List.copyOf(walls.values())) {
             if (host.scan() == null) { close(wall.player); continue; }
@@ -295,7 +295,7 @@ final class MapWall implements Listener {
         MapScreen screen = wall.screen;
         if (everything) {
             Painting p = host.painting();
-            screen.painted(p.marks(), host.canConfirm(), p.canUndo(), p.canRedo());
+            screen.painted(p.marks(), host.problem() == null, p.canUndo(), p.canRedo());
             screen.player(wall.player.getLocation().getBlockX(), wall.player.getLocation().getBlockZ());
             wall.picture = screen.draw();
         }
@@ -444,8 +444,8 @@ final class MapWall implements Listener {
             case UNDO, REDO, CLEAR, CHOOSE -> true;
             default -> false;
         };
-        if (paints && !host.canConfirm()) {
-            hint(wall, "This preview is no longer valid. Run /chunkrefresh preview again to paint or choose");
+        if (paints && host.problem() != null) {
+            hint(wall, host.problem());
             return;
         }
         switch (button.action()) {
@@ -473,7 +473,7 @@ final class MapWall implements Listener {
     }
 
     private void paint(Wall wall, int[] at, boolean held) {
-        if (!host.canConfirm()) { hint(wall, "This preview is no longer valid. Run /chunkrefresh preview again to paint"); return; }
+        if (host.problem() != null) { hint(wall, host.problem()); return; }
         MapScreen screen = wall.screen;
         boolean goOn = held && !wall.releasedBrush;
         wall.releasedBrush = false;

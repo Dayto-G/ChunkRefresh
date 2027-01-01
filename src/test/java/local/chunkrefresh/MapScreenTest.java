@@ -116,6 +116,21 @@ final class MapScreenTest {
         assertArrayEquals(new long[] {before[0] - 1, before[1] + 1}, s.counts());
     }
 
+    @Test void largeNumbersFitOnThePanel() {
+        Set<Long> saved = new HashSet<>();
+        for (int i = 0; i < 100_000; i++) saved.add(Chunks.key(i % 1000, 10_000 + i / 1000));   // not in view
+        Selection all = new Selection(new double[][] {{0, 0}}, 1_000_000, new Selection.Found(Map.of(), Set.of(), Set.of()), Map.of());
+        int[] shown = new MapScreen(new MapScreen.Scan(Map.of(Level.BALANCED, all), saved, null), Level.BALANCED, 0, 0).draw();
+        int green = 0;
+        for (int i = 0; i < shown.length; i++) {
+            if (shown[i] != 0x5fd08a) continue;
+            green++;
+            int x = i % MapScreen.WIDTH;
+            assertTrue(x > MapScreen.MAP && x < MapScreen.WIDTH - 2, "a letter at " + x);
+        }
+        assertTrue(green > 0);
+    }
+
     @Test void theLegendHasOnlyWhatIsOnTheMap() {
         MapScreen s = screen();
         assertEquals(Set.of(Kind.REMOVED, Kind.NEAR, Kind.BUILT, Kind.PLAYER), s.kinds().keySet());

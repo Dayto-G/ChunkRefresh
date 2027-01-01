@@ -2,13 +2,16 @@ package local.chunkrefresh;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -44,21 +47,27 @@ final class BuiltChunksTest {
     }
 
     @Test void onlyChestsWithoutLootOrDungeonFloorCount() {
-        assertEquals(PlacedBlocks.Found.PLACED, chest("minecraft:stone", Map.of("id", "minecraft:chest", "x", 3, "y", 65, "z", 2)));
-        assertEquals(PlacedBlocks.Found.NOTHING, chest("minecraft:stone", Map.of("id", "minecraft:chest", "x", 3, "y", 65, "z", 2, "LootTable", "a")));
-        assertEquals(PlacedBlocks.Found.PLACED, chest("minecraft:stone", Map.of("id", "minecraft:chest", "x", 4, "y", 65, "z", 2, "LootTable", "a")));
-        assertEquals(PlacedBlocks.Found.NOTHING, chest("minecraft:mossy_cobblestone", Map.of("id", "minecraft:chest", "x", 3, "y", 65, "z", 2)));
+        assertEquals(PlacedBlocks.Found.PLACED, chest("minecraft:stone", 4, Map.of("id", "minecraft:chest", "x", 3, "y", 65, "z", 2)));
+        assertEquals(PlacedBlocks.Found.NOTHING, chest("minecraft:stone", 4, Map.of("id", "minecraft:chest", "x", 3, "y", 65, "z", 2, "LootTable", "a")));
+        assertEquals(PlacedBlocks.Found.PLACED, chest("minecraft:stone", 4, Map.of("id", "minecraft:chest", "x", 4, "y", 65, "z", 2, "LootTable", "a")));
+        assertEquals(PlacedBlocks.Found.NOTHING, chest("minecraft:mossy_cobblestone", 4, Map.of("id", "minecraft:chest", "x", 3, "y", 65, "z", 2)));
     }
 
-    /** A chest at x 3, y 65, z 2 with the given block under it. */
-    private PlacedBlocks.Found chest(String floor, Map<String, Object> blockEntity) {
+    @Test void aCobblestoneFloorIsOnlyADungeonUnderground() {
+        Map<String, Object> chest = Map.of("id", "minecraft:chest");
+        assertEquals(PlacedBlocks.Found.PLACED, chest("minecraft:cobblestone", 4, chest));
+        assertEquals(PlacedBlocks.Found.NOTHING, chest("minecraft:cobblestone", 1, chest));
+    }
+
+    /** A chest at x 3, z 2 and the second height of a section, with the given block under it. */
+    private PlacedBlocks.Found chest(String floor, int sectionY, Map<String, Object> blockEntity) {
         long[] data = new long[256];
         int index = 256 + 2 * 16 + 3;
         data[index / 16] = 1L << index % 16 * 4;
         data[index / 16 - 16] = 2L << index % 16 * 4;
-        Map<String, Object> chunk = Map.of("block_entities", List.of(blockEntity), "sections", List.of(Map.of("Y", (byte) 4,
+        Map<String, Object> chunk = Map.of("block_entities", List.of(blockEntity), "sections", List.of(Map.of("Y", (byte) sectionY,
             "block_states", Map.of("palette", List.of("minecraft:air", "minecraft:chest", floor), "data", data))));
-        return new PlacedBlocks(new Structures(folder)).look(chunk, 0, 0, true, Rules.Builds.ALL).found();
+        return new PlacedBlocks(new Structures(folder)).look(chunk, 0, 0, true, Rules.Builds.CLEAR).found();
     }
 
     /** Blocks at y 65 in a row from x 0, below or at the top of a column that is as high as given. */
@@ -227,14 +236,36 @@ final class BuiltChunksTest {
         assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:trader_llama", "leash", 1)));
     }
 
+    @Test void recognisesWhatOlderVersionsSaved() {
+        assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:pig", "Saddle", (byte) 1)));
+        assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:horse", "SaddleItem", Map.of())));
+        assertTrue(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:cow", "Leash", Map.of())));
+        assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:pig", "Saddle", (byte) 0)));
+        assertFalse(KeptEntities.belongsToPlayer(Map.of("id", "minecraft:trader_llama", "Leash", Map.of())));
+    }
+
     @Test void keepListSurvivesSavingAndRefusesDamage() throws IOException {
         File file = folder.resolve("keep.yml").toFile();
         assertEquals(List.of(), KeepList.load(file));
         List<KeepList.Area> areas = new ArrayList<>(List.of(new KeepList.Area(100, -200, 64), new KeepList.Area(0, 0, 0)));
         KeepList.save(file, areas);
         assertEquals(areas, KeepList.load(file));
-        Files.writeString(file.toPath(), "areas: ['100,-200']\n");
-        assertThrows(IOException.class, () -> KeepList.load(file));
+        for (String damaged : List.of("areas: ['100,-200']", "areas: 100,-200,64", "area: ['100,-200,64']", "areas: [[100, -200, 64]]", "")) {
+            Files.writeString(file.toPath(), damaged);
+            assertThrows(IOException.class, () -> KeepList.load(file), damaged);
+        }
+        KeepList.save(file, List.of());
+        assertEquals(List.of(), KeepList.load(file));
+    }
+
+    @Test void aWrongNumberForUnkeepShowsUnkeep() {
+        List<Object> answers = new ArrayList<>();
+        CommandSender person = (CommandSender) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {CommandSender.class},
+            (p, method, values) -> { answers.add(values[0]); return null; });
+        CommandSourceStack source = (CommandSourceStack) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {CommandSourceStack.class},
+            (p, method, values) -> person);
+        new Commands(null, null, null, null, null, null).execute(source, new String[] {"unkeep", "#2"});
+        assertEquals(List.of("Use whole numbers, such as: /chunkrefresh unkeep 2"), answers);
     }
 
     @Test void plansKeepOwnRadiiAndOldPlansStillLoad() throws IOException {

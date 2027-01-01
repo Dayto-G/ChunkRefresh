@@ -51,7 +51,7 @@ final class ScanTest {
             int unreadable = 0;
             for (int i = 0; i < 1024; i++) {
                 int location = locations[i];
-                Object expected = answer(() -> Chunks.readChunk(f, location, folder, 0, 0).get("InhabitedTime"));
+                Object expected = answer(() -> Chunks.readPlayTime(f, location, folder, 0, 0));
                 assertEquals(expected, answer(() -> fast.read(location, folder, 0, 0)), "chunk " + i);
                 if ("unreadable".equals(expected)) unreadable++;
             }
@@ -130,6 +130,8 @@ final class ScanTest {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         DataOutputStream o = new DataOutputStream(b);
         o.writeByte(10); o.writeUTF("");
+        boolean before118 = random.nextInt(8) == 0;
+        if (before118) { o.writeByte(10); o.writeUTF("Level"); }
         o.writeByte(8); o.writeUTF("Status"); o.writeUTF(random.nextBoolean() ? "minecraft:full" : "caf\u00e9");
         o.writeByte(4); o.writeUTF("InhabitedTime"); o.writeLong(random.nextInt(20000));
         o.writeByte(9); o.writeUTF("sections"); o.writeByte(10); o.writeInt(3);
@@ -143,6 +145,7 @@ final class ScanTest {
             o.writeByte(9); o.writeUTF("doubles"); o.writeByte(6); o.writeInt(1); o.writeDouble(1.5);
             o.writeByte(0);
         }
+        if (before118) o.writeByte(0);
         o.writeByte(0);
         return b.toByteArray();
     }

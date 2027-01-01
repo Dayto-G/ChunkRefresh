@@ -103,6 +103,7 @@ final class UndoCommand {
             Backups.Backup backup = known.find(which);
             if (backup == null) { notThere(to, which, known); return; }
             Path present = plugin.usableBackupFolder();   // not where the old one is, if someone changed backup-folder since
+            Backups.deleteUnfinished(present, Backups.unfinishedNote(plugin.getDataPath()));
             try {
                 Undo.checkSpace(ChunkRefresh.serverFolder(), backup.folder(), present);
             } catch (IOException e) {

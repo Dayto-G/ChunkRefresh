@@ -64,10 +64,17 @@ final class Notices implements Listener {
         List<Component> out = new ArrayList<>();
         boolean undoing = Files.exists(Undo.file(dataFolder));
         if (!undoing && !Files.exists(Plan.file(dataFolder))) return out;
-        String then = alone ? "Restart the server when it suits you. It does the rest by itself."
+        String byItself = "Restart the server when it suits you. It does the rest by itself.";
+        String then = alone ? byItself
             : "1. Restart the server. It does the work and then stops by itself.\n2. Start it once more. Done!";
         String title = "An update is planned.";
-        if (undoing) {
+        if (!undoing) {
+            try {
+                if (Plan.load(Plan.file(dataFolder)).jar().isEmpty()) then = byItself;   // without another Paper, it never stops halfway
+            } catch (IOException e) {
+                title = "An update is planned, but its file cannot be read: " + reason(e);
+            }
+        } else {
             try {
                 Undo undo = Undo.load(Undo.file(dataFolder));
                 title = "An undo is planned: back to Minecraft " + undo.version() + ".";

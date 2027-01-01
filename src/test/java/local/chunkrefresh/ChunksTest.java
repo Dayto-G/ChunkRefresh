@@ -96,26 +96,113 @@ final class ChunksTest {
         for (Level level : Level.STANDARD) {
             if (level.rules.minutes() == 0) continue;
             for (String block : new String[] {"minecraft:oak_planks", "minecraft:nether_portal", "minecraft:stone"}) {
-                ByteArrayOutputStream b = new ByteArrayOutputStream();
-                DataOutputStream o = new DataOutputStream(b);
-                o.writeByte(10); o.writeUTF("");
-                o.writeByte(4); o.writeUTF("InhabitedTime"); o.writeLong(20 * 60 * 600);
-                o.writeByte(9); o.writeUTF("sections"); o.writeByte(10); o.writeInt(1);
-                o.writeByte(1); o.writeUTF("Y"); o.writeByte(4);
-                o.writeByte(10); o.writeUTF("block_states");
-                o.writeByte(9); o.writeUTF("palette"); o.writeByte(8); o.writeInt(1); o.writeUTF(block);
-                o.writeByte(0); o.writeByte(0); o.writeByte(0);
-                try (RandomAccessFile f = new RandomAccessFile(overworld.resolve("region/r.0.0.mca").toFile(), "rw")) {
-                    f.seek((2 + 20) * 4096L);
-                    f.writeInt(b.size() + 1);
-                    f.writeByte(3);
-                    f.write(b.toByteArray());
-                }
+                put(20, 600, 4, List.of(block), new long[256]);
                 Selection.Found found = Chunks.findProtected(Chunks.findOverworld(world), world, ORIGIN, 48, java.util.List.of(level.rules), 1, null, p -> { }, m -> { }).getFirst();
                 Selection painted = new Selection(ORIGIN, 48, found, java.util.Map.of(Chunks.key(20, 0), Painting.Mark.RENEW));
                 assertEquals(PreviewMap.Kind.PLAYED, painted.byLevel(20, 0), level.toString());
                 assertEquals(block.endsWith("stone") ? PreviewMap.Kind.ERASED : PreviewMap.Kind.PLAYED, painted.kind(20, 0), level + " " + block);
             }
+        }
+    }
+
+    /** Gives a chunk other blocks and another play time. Each section has a place in the palette for every block, from the given height up. */
+    private void put(int x, int minutes, int lowest, List<String> palette, long[]... sections) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        DataOutputStream o = new DataOutputStream(b);
+        o.writeByte(10); o.writeUTF("");
+        o.writeByte(4); o.writeUTF("InhabitedTime"); o.writeLong(minutes * 1200L);
+        o.writeByte(9); o.writeUTF("sections"); o.writeByte(10); o.writeInt(sections.length);
+        for (int i = 0; i < sections.length; i++) {
+            o.writeByte(1); o.writeUTF("Y"); o.writeByte(lowest + i);
+            o.writeByte(10); o.writeUTF("block_states");
+            o.writeByte(9); o.writeUTF("palette"); o.writeByte(8); o.writeInt(palette.size());
+            for (String block : palette) o.writeUTF(block);
+            o.writeByte(12); o.writeUTF("data"); o.writeInt(256);
+            for (long l : sections[i]) o.writeLong(l);
+            o.writeByte(0); o.writeByte(0);
+        }
+        o.writeByte(0);
+        put(x, b.toByteArray());
+    }
+
+    /** A chunk with a few of the same block in a row, in the open. */
+    private void put(int x, int minutes, String block, int count) throws IOException {
+        long[] data = new long[256];
+        for (int i = 0; i < count; i++) data[16] |= 1L << i * 4;
+        put(x, minutes, 4, List.of("minecraft:air", block), data);
+    }
+
+    /** The chunks go to the end of the file, because some are too big for their old place. */
+    private void put(int x, byte[] nbt) throws IOException {
+        try (RandomAccessFile f = new RandomAccessFile(overworld.resolve("region/r.0.0.mca").toFile(), "rw")) {
+            int at = (int) (f.length() / 4096), sectors = Math.ceilDiv(nbt.length + 5, 4096);
+            f.seek(x * 4L);
+            f.writeInt(at << 8 | sectors);
+            f.seek(at * 4096L);
+            f.writeInt(nbt.length + 1);
+            f.writeByte(3);
+            f.write(nbt);
+            f.setLength((at + sectors) * 4096L);
+        }
+    }
+
+    /** What happens to a chunk, which the preview and the update must agree on. Only the preview draws terrain. */
+    private PreviewMap.Kind kind(Rules rules, double radius, int x) throws IOException {
+        PreviewMap.Kind[] out = new PreviewMap.Kind[2];
+        for (int i = 0; i < 2; i++)
+            out[i] = new Selection(ORIGIN, radius, Chunks.findProtected(Chunks.findOverworld(world), world, ORIGIN, radius, List.of(rules), 1,
+                i == 0 ? new Terrain(4, name -> 1) : null, p -> { }, m -> { }).getFirst(), java.util.Map.of()).kind(x, 0);
+        assertEquals(out[0], out[1], "the preview and the update");
+        return out[0];
+    }
+
+    @Test void visitedChunksFromBefore118Stay() throws IOException {
+        for (long inhabited : new long[] {0, 1}) {
+            byte[] now = chunk(inhabited);
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            DataOutputStream o = new DataOutputStream(b);
+            o.writeByte(10); o.writeUTF("");
+            o.writeByte(10); o.writeUTF("Level"); o.write(now, 3, now.length - 3);   // without the empty name of the whole
+            o.writeByte(0);
+            put(20, b.toByteArray());
+            for (Level level : Level.STANDARD)
+                assertEquals(inhabited == 0 ? PreviewMap.Kind.REMOVED : PreviewMap.Kind.UNREADABLE, kind(level.rules, 48, 20), level.toString());
+        }
+    }
+
+    @Test void unreadableChunksStayWhateverTheRulesAre() throws IOException {
+        assertEquals(PreviewMap.Kind.UNREADABLE, kind(new Rules(0, 1, Rules.Builds.NONE, 1, Rules.Entities.NONE), 48, 25));
+    }
+
+    @Test void roadsGoOnOutsideTheRadius() throws IOException {
+        put(3, 2, "minecraft:oak_planks", 2);
+        put(5, 2, "minecraft:torch", 3);
+        for (double radius : new double[] {16, 48}) assertEquals(PreviewMap.Kind.BUILT, kind(Level.BALANCED.rules, radius, 5), "radius " + radius);
+        put(3, 2, "minecraft:stone", 2);
+        assertEquals(PreviewMap.Kind.REMOVED, kind(Level.BALANCED.rules, 48, 5), "a few torches by themselves");
+    }
+
+    /** From x 4 in chunk 19 down to the east, so that only the last 4 steps are in chunk 20. Each part has a torch. */
+    @Test void stairwaysGoOnOutsideTheRadius() throws IOException {
+        for (int chunk = 19; chunk <= 20; chunk++) {
+            long[][] sections = new long[3][256];
+            for (int x = chunk == 19 ? 4 : 0; x < (chunk == 19 ? 16 : 4); x++)
+                for (int h = 0; h < 3; h++) {
+                    int y = 40 - ((chunk - 19) * 16 + x - 4) + h;
+                    sections[y >> 4][(y & 15) << 4 | 5] |= (x % 4 == 2 && h == 1 ? 2L : 1L) << x * 4;
+                }
+            put(chunk, 2, 0, List.of("minecraft:stone", "minecraft:air", "minecraft:torch"), sections);
+        }
+        for (double radius : new double[] {48, 19 * 16}) assertEquals(PreviewMap.Kind.LIT, kind(Level.BALANCED.rules, radius, 20), "radius " + radius);
+    }
+
+    @Test void playTimeDoesNotProtectLessAroundABase() throws IOException {
+        Rules wide = new Rules(120, 0, Rules.Builds.CLEAR, 5, Rules.Entities.ALL);
+        put(12, 60, "minecraft:torch", 3);
+        for (int minutes : new int[] {60, 180}) {
+            put(10, minutes, "minecraft:oak_planks", 2);
+            assertEquals(PreviewMap.Kind.BUILT, kind(Level.BALANCED.rules, 48, 12), minutes + " minutes");
+            assertEquals(PreviewMap.Kind.BUILT, kind(wide, 48, 15), minutes + " minutes");
         }
     }
 

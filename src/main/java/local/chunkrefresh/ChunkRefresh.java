@@ -39,7 +39,11 @@ public final class ChunkRefresh extends JavaPlugin {
         walls = new MapWall(this, new MapWall.Host() {
             @Override public MapScreen.Scan scan() { return previews.last() == null ? null : previews.last().scan(); }
 
-            @Override public boolean canConfirm() { return previews.last() != null && previews.last().canConfirm(); }
+            @Override public String problem() {
+                if (isPlanned()) return "Already planned, so painting changes nothing now. To change it: /chunkrefresh cancel";
+                return previews.last() != null && previews.last().canConfirm() ? null
+                    : "This preview is no longer valid. Run /chunkrefresh preview again to paint or choose";
+            }
 
             @Override public Painting painting() { return painting; }
 
@@ -64,6 +68,8 @@ public final class ChunkRefresh extends JavaPlugin {
     Painting painting() { return painting; }
 
     MapWall walls() { return walls; }
+
+    void refreshMaps() { getServer().getScheduler().runTask(this, walls::refresh); }
 
     Notices notices() { return notices; }
 
@@ -144,6 +150,7 @@ public final class ChunkRefresh extends JavaPlugin {
 
     /** Restarts the server for what was just planned, or tells how to go on. */
     void planned(CommandSender to, String what, boolean restart) {
+        refreshMaps();
         if (!restart) { alreadyPlanned(to); return; }
         to.sendMessage(Component.text(what, NamedTextColor.GOLD));
         to.sendMessage(Component.text("The server now restarts and does the rest by itself. You do not have to do anything. "
@@ -167,6 +174,7 @@ public final class ChunkRefresh extends JavaPlugin {
         try {
             boolean update = Files.deleteIfExists(Plan.file(getDataPath())), undo = Files.deleteIfExists(Undo.file(getDataPath()));
             countdown.stop();
+            refreshMaps();
             to.sendMessage(undo ? "The waiting undo is cancelled." : update ? "The waiting update is cancelled."
                 : busy.get() ? "Nothing is waiting yet, but the previous command is still working. Try again when it is done." : "Nothing was waiting.");
         } catch (IOException e) {

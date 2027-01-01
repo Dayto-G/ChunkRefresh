@@ -45,6 +45,6 @@ final class KeepCommand {
         KeepList.save(plugin.keepFile(), areas);
         previews.forget();   // it no longer matches
         to.sendMessage(what + (Files.exists(Plan.file(plugin.getDataPath()))
-            ? ". The update that is already confirmed does not include this. Run preview and confirm again." : "."));
+            ? ". The update that is already planned does not include this. To change that: /chunkrefresh cancel, then preview and confirm again." : "."));
     }
 }
