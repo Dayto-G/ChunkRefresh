@@ -16,7 +16,7 @@ New Minecraft versions add new biomes, such as the ice caves in 26.4, but only i
 - **Places you lit with many torches** can stay too: big caves, stairways and explored structures.
 - **You see it on a map first, in the game.** Red gets new land, the rest stays. You can paint what to keep or renew.
 - **Your world gets smaller too.** Old chunks are trimmed, and only come back as new land when someone goes there.
-- **A backup is made first**, so you can undo the update. You then lose what players did since.
+- **A backup is made first**, so you can undo the update. You then lose what players did since. Old backups are cleaned up for you.
 
 **Already on 26.4.1, but still on your old world?** Then your server is new, but your map isn't: land explored in an older version doesn't get the new biomes by itself. ChunkRefresh **updates your map to match your version**. Only want to refresh the map? Set `update-paper: false` in `plugins/ChunkRefresh/config.yml`, and your Paper version stays as it is.
 
@@ -59,6 +59,11 @@ For server operators, or anyone with the permission `chunkrefresh.use`. In the c
 | **Go back** (what players did since is lost!) | |
 | Undo the last update. It explains first, then asks | `/chunkrefresh undo` |
 | Go back further: see all backups, then choose number 2 | `/chunkrefresh undo list`, then `/chunkrefresh undo 2` |
+| **Backups** (each is about as big as your server) | |
+| See them all, with date, version and size | `/chunkrefresh backups` |
+| Delete number 2. It asks first | `/chunkrefresh backups delete 2` |
+| Never delete number 2 | `/chunkrefresh backups lock 2` |
+| Allow deleting it again | `/chunkrefresh backups unlock 2` |
 | **Check** | |
 | Did it work? Is something planned? | `/chunkrefresh status` |
 
@@ -114,7 +119,7 @@ The legend in the corner of the map explains the colors that are on it. The outl
 - **Only the overworld** gets new land.
 - **Unfinished Paper versions** (beta) are only installed if you agree. The plugin asks.
 - **Other plugins are not updated.** Check that they support the new version.
-- **Backups** are as big as your server folder. Delete old ones in `update-backups/` yourself.
+- **Backups** are as big as your server folder. The newest 2 stay, and older ones are deleted once an update has worked. Lock the ones that you always want to keep.
 - **After a server restart**, run the preview again before you choose.
 - **Old and new land** are blended by Minecraft 26.4 itself. Some caves, trees and structures can still be cut off at the edge.
 - **Pre-release** means that a version still has to be tested on a real server. The green **Latest** label means that it was tested and works.
@@ -191,6 +196,21 @@ Change these in `plugins/ChunkRefresh/config.yml`. The preview then also shows a
 ChunkRefresh, its settings and your protected places stay as they are.
 
 **If the server does not start at all:** stop it and replace its files with those in `update-backups/<date>/`. Delete `plugins/ChunkRefresh/pending.properties` before you start it, or a backup from version 1.3 or older starts the update again.
+
+</details>
+
+<details>
+<summary><b>Which backups are deleted</b></summary>
+
+Each update and each undo makes a backup. Once an update has worked and the server runs again, only the newest 2 stay. Time alone never deletes a backup.
+
+- **You are told first.** When you choose an update, the chat names the backups that will go. Press **keep it** to lock one.
+- **Locked backups always stay**, and do not count as one of the 2. You cannot delete one before you unlock it.
+- **Backups made before version 1.9.0 start locked**, so nothing that you already have disappears. Don't need one any more? Unlock it, then delete it.
+- **The backup of your last update** is never deleted by itself, so you can always undo that.
+- **Leave room for one more.** The new backup is made before an old one goes.
+
+To keep another number, change `keep-backups` in `plugins/ChunkRefresh/config.yml`. With `0`, no backup is ever deleted by itself. If you used an older version, that line is not in your file yet: add `keep-backups: 2` yourself. Without it, 2 is used.
 
 </details>
 

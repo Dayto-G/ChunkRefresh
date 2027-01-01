@@ -50,6 +50,10 @@ allow-unstable: false
 # Where the full server backup goes. A relative path is inside the server folder.
 backup-folder: update-backups
 
+# How many backups to keep. Once an update has worked, older ones are deleted. 0 never deletes any.
+# Backups that you locked with /chunkrefresh backups always stay, and so do those made before version 1.9.0. They do not count.
+keep-backups: 2
+
 # How the plugin names itself to PaperMC. They ask for a contact link or email here.
 user-agent: "ChunkRefresh/1.0"
 

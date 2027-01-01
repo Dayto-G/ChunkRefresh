@@ -33,7 +33,8 @@ public final class ChunkRefresh extends JavaPlugin {
             getLogger().warning("What was painted on the map is lost: " + Notices.reason(e));
         }
         PreviewCommand previews = new PreviewCommand(this);
-        ConfirmCommand confirm = new ConfirmCommand(this, previews);
+        BackupsCommand backups = new BackupsCommand(this);
+        ConfirmCommand confirm = new ConfirmCommand(this, previews, backups);
         walls = new MapWall(this, new MapWall.Host() {
             @Override public MapScreen.Scan scan() { return previews.last() == null ? null : previews.last().scan(); }
 
@@ -51,8 +52,9 @@ public final class ChunkRefresh extends JavaPlugin {
         });
         notices = new Notices(this, getDataPath(), getServer().getMinecraftVersion());
         getServer().getPluginManager().registerEvents(notices, this);
+        getServer().getPluginManager().registerEvents(backups, this);
         registerCommand("chunkrefresh", "Update Paper and regenerate far-away chunks.",
-            new Commands(this, previews, confirm, new KeepCommand(this, previews), new UndoCommand(this)));
+            new Commands(this, previews, confirm, new KeepCommand(this, previews), new UndoCommand(this), backups));
         Stream.concat(notices.result().stream(), notices.waiting(false).stream()).forEach(getComponentLogger()::warn);
     }
 
@@ -71,6 +73,9 @@ public final class ChunkRefresh extends JavaPlugin {
     static Path serverFolder() { return Path.of("").toAbsolutePath(); }
 
     Path backupFolder() { return serverFolder().resolve(getConfig().getString("backup-folder", "update-backups")).normalize(); }
+
+    /** How many backups stay when old ones are deleted. 0 keeps them all, and so does anything that is not a whole number. */
+    int keepBackups() { return getConfig().get("keep-backups") instanceof Integer n && n > 0 ? n : 0; }
 
     File keepFile() { return getDataPath().resolve("keep.yml").toFile(); }
 

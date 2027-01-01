@@ -61,6 +61,7 @@ final class PendingUpdate {
                 SafeFiles.replace(server.resolve(plan.jar()), tmp -> Files.copy(downloaded, tmp, StandardCopyOption.REPLACE_EXISTING));
                 log.accept("Installed " + plan.label() + " as " + plan.jar() + ".");
             }
+            Files.writeString(Backups.cleanUpNote(dataFolder), "The next start deletes old backups, once the server runs.");
             Files.move(file, Undo.finishedUpdate(dataFolder), StandardCopyOption.REPLACE_EXISTING);
             Files.deleteIfExists(Painting.file(dataFolder));   // it was about the land of before
             if (!plan.newJar().isEmpty()) Files.deleteIfExists(dataFolder.resolve(plan.newJar()));

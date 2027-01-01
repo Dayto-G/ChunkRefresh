@@ -15,7 +15,7 @@ import org.bukkit.entity.Player;
 
 /** Understands what people type after /chunkrefresh, suggests words, and passes it on to the right command. */
 final class Commands implements BasicCommand {
-    private static final List<String> ACTIONS = List.of("preview", "map", "keep", "unkeep", "confirm", "cancel", "undo", "status");
+    private static final List<String> ACTIONS = List.of("preview", "map", "keep", "unkeep", "confirm", "cancel", "undo", "backups", "status");
     private static final int LARGEST_RADIUS = 30_000_000;
     private static final String MAP_EXAMPLE = "/chunkrefresh map 1500 -300", KEEP_EXAMPLE = "/chunkrefresh keep 200";
 
@@ -24,13 +24,16 @@ final class Commands implements BasicCommand {
     private final ConfirmCommand confirm;
     private final KeepCommand keep;
     private final UndoCommand undo;
+    private final BackupsCommand backups;
 
-    Commands(ChunkRefresh plugin, PreviewCommand previews, ConfirmCommand confirm, KeepCommand keep, UndoCommand undo) {
+    Commands(ChunkRefresh plugin, PreviewCommand previews, ConfirmCommand confirm, KeepCommand keep, UndoCommand undo,
+             BackupsCommand backups) {
         this.plugin = plugin;
         this.previews = previews;
         this.confirm = confirm;
         this.keep = keep;
         this.undo = undo;
+        this.backups = backups;
     }
 
     /** Something typed wrong. The message tells the person what to type instead. */
@@ -64,6 +67,7 @@ final class Commands implements BasicCommand {
                 yield count == 1 ? levels.stream().map(Level::toString).toList() : ConfirmCommand.AGREED;
             }
             case "undo" -> count == 1 ? List.of("list", "confirm") : count == 2 ? List.of("confirm") : count == 3 ? List.of("later") : List.of();
+            case "backups" -> count == 1 ? List.of("delete", "lock", "unlock") : List.of();
             default -> List.of();
         };
     }
@@ -101,6 +105,7 @@ final class Commands implements BasicCommand {
                 plugin.cancel(to);
             }
             case "undo" -> { return undo(to, words); }
+            case "backups" -> { return backups(to, words); }
             case "status" -> {
                 if (count != 0) return false;
                 plugin.status(to);
@@ -184,6 +189,25 @@ final class Commands implements BasicCommand {
         return true;
     }
 
+    private boolean backups(CommandSender to, List<String> typed) {
+        if (typed.isEmpty()) {
+            backups.list(to);
+            return true;
+        }
+        List<String> words = new ArrayList<>(typed);
+        String action = lower(words.removeFirst());
+        boolean sure = action.equals("delete") && words.size() > 1 && removeLast(words, "confirm");
+        if (words.size() != 1) throw new TypedWrong("Use: /chunkrefresh backups, or /chunkrefresh backups delete 2");
+        String which = words.getFirst();
+        switch (action) {
+            case "delete" -> backups.delete(to, which, sure);
+            case "lock" -> backups.lock(to, which);
+            case "unlock" -> backups.unlock(to, which);
+            default -> { return false; }
+        }
+        return true;
+    }
+
     private static boolean removeLast(List<String> words, String word) {
         if (words.isEmpty() || !words.getLast().equalsIgnoreCase(word)) return false;
         words.removeLast();
@@ -234,6 +258,9 @@ final class Commands implements BasicCommand {
         to.sendMessage("/chunkrefresh cancel - call it off");
         to.sendMessage("/chunkrefresh undo - go back to how the server was before the last update. Explains first, and asks you to confirm");
         to.sendMessage("/chunkrefresh undo list - see all backups you can go back to");
+        to.sendMessage("/chunkrefresh backups - see how big each backup is");
+        to.sendMessage("/chunkrefresh backups delete <number> - delete one. Asks you to confirm");
+        to.sendMessage("/chunkrefresh backups lock | unlock <number> - a locked backup is never deleted, until you unlock it");
         to.sendMessage("/chunkrefresh status - see what is planned for the next restart, and how the last time went");
     }
 }

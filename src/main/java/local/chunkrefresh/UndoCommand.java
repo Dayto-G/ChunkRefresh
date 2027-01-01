@@ -3,7 +3,6 @@ package local.chunkrefresh;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
@@ -17,35 +16,12 @@ final class UndoCommand {
     UndoCommand(ChunkRefresh plugin) { this.plugin = plugin; }
 
     /**
-     * The backups of this server.
-     *
-     * @param folder where they are
-     * @param last   the one from before the last update, even if it is gone. Null if there was no update
-     */
-    private record Known(Path folder, Path last, List<Backups.Backup> all) {
-        /** @param which a number in the list or a name, or null for the last update */
-        Backups.Backup find(String which) {
-            return which != null ? Backups.find(all, which) : all.stream().filter(b -> b.folder().equals(last)).findFirst().orElse(null);
-        }
-    }
-
-    /**
      * What going back to a backup involves.
      *
      * @param bringsPaper whether the backup holds the jar that starts this server
      * @param restarts    whether the server can do it all by itself
      */
     private record Way(boolean bringsPaper, boolean restarts) {}
-
-    private Known known(Path world) throws IOException {
-        Path finished = Undo.finishedUpdate(plugin.getDataPath()), folder = plugin.backupFolder(), last = null;
-        if (Files.exists(finished)) {
-            Plan done = Plan.load(finished);
-            folder = done.backups();
-            last = Path.of(done.finishedBackup());
-        }
-        return new Known(folder, last, Backups.list(folder, ChunkRefresh.serverFolder().relativize(world)));
-    }
 
     private Way way(Backups.Backup to) {
         boolean bringsPaper;
@@ -62,12 +38,12 @@ final class UndoCommand {
     void list(CommandSender to) {
         Path world = plugin.overworldFolder();
         plugin.background(to, () -> {
-            Known known = known(world);
-            if (known.all.isEmpty()) { to.sendMessage("There are no backups to go back to in " + known.folder); return; }
+            KnownBackups known = KnownBackups.of(plugin, world);
+            if (known.all().isEmpty()) { to.sendMessage("There are no backups to go back to in " + known.folder()); return; }
             boolean player = to instanceof Player;
             to.sendMessage(PreviewReport.heading("Backups you can go back to"));
             int number = 1;
-            for (Backups.Backup b : known.all) {
+            for (Backups.Backup b : known.all()) {
                 Component line = Component.text(number++ + ". " + b.describe() + " ");
                 to.sendMessage(!player ? line : line.append(PreviewReport.runButton("choose", "/chunkrefresh undo " + b.name(),
                     "First explains what happens", NamedTextColor.AQUA)));
@@ -81,10 +57,10 @@ final class UndoCommand {
         Path world = plugin.overworldFolder();
         plugin.background(to, () -> {
             if (plugin.alreadyPlanned(to)) return;
-            Known known = known(world);
+            KnownBackups known = KnownBackups.of(plugin, world);
             Backups.Backup backup = known.find(which);
             if (backup == null) { notThere(to, which, known); return; }
-            String version = backup.version(), size = Backups.gigabytes(Backups.folderSize(ChunkRefresh.serverFolder(), known.folder));
+            String version = backup.version(), size = Backups.gigabytes(Backups.folderSize(ChunkRefresh.serverFolder(), known.folder()));
             boolean sameVersion = version.equals(running());
             Way way = way(backup);
             to.sendMessage(PreviewReport.heading("Go back to an older backup?"));
@@ -92,7 +68,7 @@ final class UndoCommand {
             to.sendMessage(line("You lose: ", "everything players did since then" + backup.ago() + ": builds, items and explored land, in all worlds",
                 NamedTextColor.RED));
             to.sendMessage(line("Safe: ", "a copy of how it is now is saved first (" + size + ")", NamedTextColor.WHITE));
-            if (which == null && sameVersion && known.all.stream().anyMatch(b -> !b.version().equals(running())))
+            if (which == null && sameVersion && known.all().stream().anyMatch(b -> !b.version().equals(running())))
                 to.sendMessage(Component.text("Note: you are on " + version + " already. This only undoes your last land refresh. "
                     + "To get an older Minecraft version, choose another backup.", NamedTextColor.YELLOW));
             String restart = !way.bringsPaper && !sameVersion
@@ -121,25 +97,25 @@ final class UndoCommand {
         Path world = plugin.overworldFolder();
         plugin.background(to, () -> {
             if (plugin.alreadyPlanned(to)) return;
-            Known known = known(world);
+            KnownBackups known = KnownBackups.of(plugin, world);
             Backups.Backup backup = known.find(which);
             if (backup == null) { notThere(to, which, known); return; }
             try {
-                Undo.checkSpace(ChunkRefresh.serverFolder(), backup.folder(), known.folder);
+                Undo.checkSpace(ChunkRefresh.serverFolder(), backup.folder(), known.folder());
             } catch (IOException e) {
                 to.sendMessage("Not planned: " + Notices.reason(e));
                 return;
             }
             Way way = way(backup);
-            new Undo(backup.folder(), world, backup.version(), way.bringsPaper, known.folder, "").save(Undo.file(plugin.getDataPath()));
+            new Undo(backup.folder(), world, backup.version(), way.bringsPaper, known.folder(), "").save(Undo.file(plugin.getDataPath()));
             plugin.planned(to, "The undo is planned: back to Minecraft " + backup.version() + ".", way.restarts && !later);
         });
     }
 
-    private static void notThere(CommandSender to, String which, Known known) {
+    private static void notThere(CommandSender to, String which, KnownBackups known) {
         to.sendMessage(which != null ? "There is no backup " + which + "."
-            : known.last == null ? "There is no last update to undo." : "The backup from before the last update is gone: " + known.last);
-        if (!known.all.isEmpty()) to.sendMessage(others(to));
+            : known.last() == null ? "There is no last update to undo." : "The backup from before the last update is gone: " + known.last());
+        if (!known.all().isEmpty()) to.sendMessage(others(to));
     }
 
     private static Component others(CommandSender to) {

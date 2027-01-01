@@ -26,15 +26,20 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-/** Makes copies of the whole server folder, and lists the finished ones to choose one to go back to. */
+/** Makes, lists and deletes copies of the whole server folder. */
 final class Backups {
     /** Most disks finish sooner with a few files at a time. */
     static final int COPY_THREADS = 4;
+    /** What to do if the disk is too full. */
+    static final String MAKE_ROOM = ". To delete old backups: /chunkrefresh backups";
     private static final Pattern UNFINISHED = Pattern.compile("\\d{8}-\\d{6}(-before-undo)?(-\\d+)?-incomplete");
     private static final Pattern NAME = Pattern.compile("(\\d{8}-\\d{6})(-before-undo)?(-\\d+)?");
 
-    /** @param beforeUndo whether an undo made it, instead of an update */
-    record Backup(Path folder, String version, boolean beforeUndo) {
+    /**
+     * @param beforeUndo whether an undo made it, instead of an update
+     * @param locked     whether only a person may decide to delete it
+     */
+    record Backup(Path folder, String version, boolean beforeUndo, boolean locked) {
         String name() { return folder.getFileName().toString(); }
 
         /** Such as "29 Dec 2026, 14:44, Minecraft 26.3, before an update". */
@@ -69,8 +74,32 @@ final class Backups {
     /** Where the name of a backup is written down while it is being made. */
     static Path unfinishedNote(Path dataFolder) { return dataFolder.resolve("unfinished-backup.txt"); }
 
-    /** @param world the world folder, relative to the server. Backups without it, such as those of another server, are left out. Newest first */
-    static List<Backup> list(Path folder, Path world) throws IOException {
+    /**
+     * Written down after an update, until the server runs and its old backups can go. Until then it is not sure that the
+     * update worked.
+     */
+    static Path cleanUpNote(Path dataFolder) { return dataFolder.resolve("clean-up-backups.txt"); }
+
+    /**
+     * A file next to a backup that holds the folder of its server. Without it the backup is locked. That way a backup stays if
+     * it is from before this file existed, if it belongs to another server, or if anything goes wrong.
+     */
+    private static Path unlockedNote(Path backup) { return backup.resolveSibling(backup.getFileName() + ".unlocked"); }
+
+    private static boolean isLocked(Path backup, Path server) {
+        try {
+            return !Files.readString(unlockedNote(backup)).strip().equals(server.toString());
+        } catch (IOException e) {
+            return true;
+        }
+    }
+
+    static void lock(Path backup) throws IOException { Files.deleteIfExists(unlockedNote(backup)); }
+
+    static void unlock(Path backup, Path server) throws IOException { Files.writeString(unlockedNote(backup), server.toString()); }
+
+    /** @param world the world folder in the server folder. Backups without it, such as those of another server, are left out. Newest first */
+    static List<Backup> list(Path folder, Path server, Path world) throws IOException {
         List<Backup> out = new ArrayList<>();
         if (!Files.isDirectory(folder)) return out;
         List<Path> all;
@@ -81,7 +110,7 @@ final class Backups {
             Matcher m = NAME.matcher(p.getFileName().toString());
             if (!m.matches()) continue;
             try {
-                out.add(new Backup(p, Undo.versionOf(p.resolve(world)), m.group(2) != null));
+                out.add(new Backup(p, Undo.versionOf(p.resolve(server.relativize(world))), m.group(2) != null, isLocked(p, server)));
             } catch (IOException | RuntimeException e) {
                 // Not a whole server, so nothing to go back to.
             }
@@ -93,6 +122,40 @@ final class Backups {
     static Backup find(List<Backup> all, String which) {
         for (int i = 0; i < all.size(); i++) if (which.equals(String.valueOf(i + 1)) || which.equals(all.get(i).name())) return all.get(i);
         return null;
+    }
+
+    /**
+     * The old backups that can go. Locked ones stay and do not count.
+     *
+     * @param all  newest first
+     * @param keep how many to keep, or 0 to keep them all
+     * @param last the one from before the last update, which always stays. Null if there is none
+     */
+    static List<Backup> tooOld(List<Backup> all, int keep, Path last) {
+        if (keep == 0) return List.of();
+        return all.stream().filter(b -> !b.locked()).skip(keep).filter(b -> !b.folder().equals(last)).toList();
+    }
+
+    /** The old backups that can go once one more update worked, which makes a backup of its own. */
+    static List<Backup> tooOldAfterNext(List<Backup> all, int keep) {
+        return keep == 1 ? all.stream().filter(b -> !b.locked()).toList() : tooOld(all, Math.max(keep - 1, 0), null);
+    }
+
+    /**
+     * Deletes a backup. It first loses its name, so nobody can go back to half a backup if this is interrupted. What is left then
+     * goes when the next backup is made.
+     */
+    static void delete(Path backup, Path note) throws IOException {
+        Path folder = backup.getParent(), partial = backup.resolveSibling(backup.getFileName() + "-incomplete");
+        if (!Files.isDirectory(backup, LinkOption.NOFOLLOW_LINKS)) throw new IOException("not a normal folder, so delete it by hand: " + backup);
+        deleteUnfinished(folder, note);
+        if (Files.exists(note)) throw new IOException("cannot delete what is left of an earlier backup: " + Files.readString(note));
+        Files.createDirectories(note.getParent());
+        Files.writeString(note, partial.getFileName().toString());
+        Files.move(backup, partial);
+        Files.deleteIfExists(unlockedNote(backup));
+        deleteUnfinished(folder, note);
+        if (Files.exists(note)) throw new IOException("could not delete everything in " + partial);
     }
 
     /**
@@ -142,12 +205,17 @@ final class Backups {
         Path done = backups.resolve(name);
         Files.move(partial, done);
         Files.deleteIfExists(note);
+        try {
+            unlock(done, server);
+        } catch (IOException e) {
+            log.accept("This backup stays until you delete it, because it could not be unlocked: " + e);
+        }
         log.accept("Backup finished: " + done);
         return done;
     }
 
     /**
-     * Removes what is left of a backup of this server that was interrupted. It is as large as the server and of no use.
+     * Removes what is left of a backup of this server after making or deleting it was interrupted. It is as large as the server and of no use.
      * Other servers can use the same folder, so this only touches the one that is written down in the note.
      */
     private static void deleteUnfinished(Path backups, Path note) {
@@ -178,7 +246,7 @@ final class Backups {
         long size = folderSize(server, backups), free = Files.getFileStore(backups).getUsableSpace();
         if (free < size * 1.1)
             throw new IOException("not enough free disk space. The backup needs " + gigabytes((long) (size * 1.1))
-                + " and there is " + gigabytes(free));
+                + " and there is " + gigabytes(free) + MAKE_ROOM);
         return size;
     }
 

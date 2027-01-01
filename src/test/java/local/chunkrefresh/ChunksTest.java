@@ -82,8 +82,8 @@ final class ChunksTest {
         for (String d : new String[] {"region", "entities", "poi"}) assertEquals(expected, chunksIn(d), d);
         assertFalse(Files.exists(overworld.resolve("region/r.5.5.mca")), "a file with no chunks left is deleted");
         assertEquals("new", Files.readString(server.resolve("paper.jar")));
-        try (var backups = Files.list(server.resolve("update-backups"))) {
-            Path b = backups.findFirst().orElseThrow();
+        try (var backups = Files.newDirectoryStream(server.resolve("update-backups"), Files::isDirectory)) {
+            Path b = backups.iterator().next();
             assertEquals("old", Files.readString(b.resolve("paper.jar")));
             assertTrue(Files.exists(b.resolve("world/dimensions/minecraft/overworld/region/r.5.5.mca")));
         }

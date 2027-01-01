@@ -34,10 +34,12 @@ final class ConfirmCommand {
 
     private final ChunkRefresh plugin;
     private final PreviewCommand previews;
+    private final BackupsCommand backups;
 
-    ConfirmCommand(ChunkRefresh plugin, PreviewCommand previews) {
+    ConfirmCommand(ChunkRefresh plugin, PreviewCommand previews, BackupsCommand backups) {
         this.plugin = plugin;
         this.previews = previews;
+        this.backups = backups;
     }
 
     /**
@@ -94,6 +96,7 @@ final class ConfirmCommand {
             plan = paper.addTo(plan, plugin);
         }
         plan.save(Plan.file(plugin.getDataPath()));
+        backups.announceCleanUp(to, plan.world());
         plugin.planned(to, "The update is planned, with level " + level + ".", SelfStart.possible(plugin.getDataPath()) && !agreed.contains(LATER));
     }
 

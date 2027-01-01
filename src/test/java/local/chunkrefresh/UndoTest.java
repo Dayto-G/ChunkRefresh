@@ -166,7 +166,7 @@ final class UndoTest {
             }
         }
         Files.createDirectories(folder.resolve("20261227-000000/other-world"));
-        List<Backups.Backup> all = Backups.list(folder, Path.of("world"));
+        List<Backups.Backup> all = Backups.list(folder, server, server.resolve("world"));
         assertEquals(List.of("29 Dec 2026, 17:19, Minecraft 26.4.1, before an undo", "29 Dec 2026, 14:44, Minecraft 26.4.1, before an update", "28 Dec 2026, 10:15, Minecraft 26.3, before an update"),
             all.stream().map(Backups.Backup::describe).toList());
         assertEquals("20261228-101500", Backups.find(all, "3").name());

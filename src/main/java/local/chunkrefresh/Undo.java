@@ -128,7 +128,7 @@ record Undo(Path backup, Path world, String version, boolean bringsPaper, Path b
         long need = (long) (largest * 1.1), free = Files.getFileStore(server).getUsableSpace();
         if (free < need)
             throw new IOException("not enough free disk space. The undo first saves the present state. It needs " + Backups.gigabytes(need)
-                + " and there is " + Backups.gigabytes(free));
+                + " and there is " + Backups.gigabytes(free) + Backups.MAKE_ROOM);
     }
 
     private void putBack(Path server, Path dataFolder, Path ownJar) throws IOException {
