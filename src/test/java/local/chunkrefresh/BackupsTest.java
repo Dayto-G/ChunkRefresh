@@ -112,4 +112,16 @@ final class BackupsTest {
         assertTrue(Files.exists(made.resolve("a")));
         assertFalse(Files.exists(made.resolve("update-backups")));
     }
+
+    /** After someone changed backup-folder. What a backup leaves out, an undo must not delete. */
+    @Test void leavesOlderBackupFoldersAlone(@TempDir Path disk) throws IOException {
+        Path old = Files.createDirectories(folder.resolve(FIRST + "/plugins/ChunkRefresh")).getParent().getParent();
+        Path data = Files.createDirectories(server.resolve("plugins/ChunkRefresh"));
+        Path made = Backups.make(server, disk, "", note, Set.of(), s -> { });
+        assertTrue(Files.exists(made.resolve("world/level.dat")));
+        assertFalse(Files.exists(made.resolve("update-backups")));
+        new Undo(made, server.resolve("world"), "26.3", true, disk, "").save(Undo.file(data));
+        assertEquals(Undo.Result.DONE_NEW_JAR, Undo.run(server, data, data.resolve("own.jar"), null, "26.3", s -> { }));
+        assertTrue(Files.exists(old.resolve("world/level.dat")));
+    }
 }

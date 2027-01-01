@@ -5,6 +5,7 @@
 - **`/chunkrefresh cancel` always works during the countdown,** also while a preview is running.
 - **Backups are found again after you move the server folder.** They start locked.
 - **Clear message before the restart** if the server is not allowed to read one of its own files. Before, it restarted and then did nothing.
+- **New backups stay small after you change `backup-folder`.** Older backups are no longer copied into them, and an undo leaves them alone.
 - Undo leaves console pipes in the server folder alone, a backup folder behind a link works, and choosing a version works on a Paper release candidate.
 
 **Since 1.10.1:** the Paper versions are now listed in order, from old to new. The recommended one is still marked.

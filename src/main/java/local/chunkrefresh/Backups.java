@@ -2,6 +2,8 @@ package local.chunkrefresh;
 
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
@@ -266,12 +268,32 @@ final class Backups {
 
     static String gigabytes(long bytes) { return String.format(Locale.ROOT, "%.1f GB", bytes / 1e9); }
 
-    /** @param skip a folder to leave out, also if links lead to it. Null if there is none */
+    /**
+     * Whether this plugin made backups in a folder, such as before someone changed backup-folder. Those do not belong in a new
+     * backup, and an undo must not delete them.
+     */
+    private static boolean holdsBackups(Path folder) throws IOException {
+        try (DirectoryStream<Path> in = Files.newDirectoryStream(folder, p -> NAME.matcher(p.getFileName().toString()).matches())) {
+            for (Path p : in) if (Files.isDirectory(p.resolve("plugins/ChunkRefresh"))) return true;
+            return false;
+        } catch (AccessDeniedException e) {
+            return false;   // the walk itself reports that
+        } catch (DirectoryIteratorException e) {
+            throw e.getCause();
+        }
+    }
+
+    /**
+     * Visits all files, also behind links.
+     *
+     * @param skip the folder with backups, which is left out, also if links lead to it. Older folders with backups are then left
+     *             out too. Null to visit everything
+     */
     static void walk(Path root, Path skip, SimpleFileVisitor<Path> v) throws IOException {
         boolean skips = skip != null && Files.exists(skip);
         Files.walkFileTree(root, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new SimpleFileVisitor<>() {
             @Override public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) throws IOException {
-                return skips && Files.isSameFile(d, skip) ? FileVisitResult.SKIP_SUBTREE : v.preVisitDirectory(d, a);
+                return skips && (Files.isSameFile(d, skip) || holdsBackups(d)) ? FileVisitResult.SKIP_SUBTREE : v.preVisitDirectory(d, a);
             }
             @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException { return v.visitFile(f, a); }
             @Override public FileVisitResult visitFileFailed(Path f, IOException e) throws IOException { return v.visitFileFailed(f, e); }

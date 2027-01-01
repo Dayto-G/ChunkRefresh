@@ -215,6 +215,7 @@ Each update and each undo makes a backup. Once an update has worked and the serv
 - **Backups made before version 1.9.0 start locked**, so nothing that you already have disappears. Don't need one any more? Unlock it, then delete it.
 - **The backup of your last update** is never deleted by itself, so you can always undo that.
 - **You get a reminder** after an update if you still have locked backups, with how much room they take.
+- **Changed `backup-folder`?** Backups in the old folder stay where they are. They are not copied, listed or deleted any more.
 - **Leave room for one more.** The new backup is made before an old one goes.
 
 To keep another number, change `keep-backups` in `plugins/ChunkRefresh/config.yml`. With `0`, no backup is ever deleted by itself. If you used an older version, that line is not in your file yet: add `keep-backups: 2` yourself. Without it, 2 is used.
