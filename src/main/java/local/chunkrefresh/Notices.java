@@ -21,7 +21,7 @@ final class Notices implements Listener {
     private final Path dataFolder;
     private final String runningVersion;
     /** How the last update or undo went, or null. */
-    private final String result;
+    private volatile String result;
 
     Notices(ChunkRefresh plugin, Path dataFolder, String runningVersion) {
         this.plugin = plugin;
@@ -45,6 +45,12 @@ final class Notices implements Listener {
         } catch (IOException e) {
             // The console has it too.
         }
+    }
+
+    /** Adds to how the last update went, also for operators who join later. */
+    void add(String line) {
+        result = result == null ? line : result + "\n" + line;
+        keep(dataFolder, result);
     }
 
     static String reason(Exception e) { return e.getMessage() == null ? e.toString() : e.getMessage(); }

@@ -180,7 +180,7 @@ final class ChunksTest {
         assertFalse(Chunks.inside(100, 100, two, 10));
     }
 
-    @Test void prefersStableBuilds() throws IOException {
+    @Test void prefersStableBuilds() {
         String b = "{\"id\":%d,\"channel\":\"%s\",\"downloads\":{\"server:default\":{\"url\":\"u\",\"checksums\":{\"sha256\":\"s\"}}}}";
         assertEquals(3, PaperBuild.pick("[" + b.formatted(9, "BETA") + "," + b.formatted(3, "STABLE") + "," + b.formatted(2, "STABLE") + "]", "1").id());
         assertEquals(9, PaperBuild.pick("[" + b.formatted(3, "ALPHA") + "," + b.formatted(9, "BETA") + "]", "1").id());

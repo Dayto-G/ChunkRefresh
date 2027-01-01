@@ -2,7 +2,7 @@
 
 ## In short
 
-New Minecraft versions add new biomes, such as the ice caves in 26.4, but only in places where nobody has been yet. ChunkRefresh is a Paper plugin that **updates your Minecraft server** and **regenerates the old chunks far from spawn**, so the new biomes appear there too. You keep your world.
+New Minecraft versions add new biomes, such as the ice caves in 26.4, but only in places where nobody has been yet. ChunkRefresh is a Paper plugin that **updates your Minecraft server**, if you want that, and **regenerates the old chunks far from spawn**, so the new biomes appear there too. You keep your world.
 
 ![The same Minecraft cave before and after regenerating old chunks: stone in 26.3, an ice cave in 26.4.1](docs/ice-cave.jpg)
 
@@ -18,14 +18,15 @@ New Minecraft versions add new biomes, such as the ice caves in 26.4, but only i
 - **Your world gets smaller too.** Old chunks are trimmed, and only come back as new land when someone goes there.
 - **A backup is made first**, so you can undo the update. You then lose what players did since. Old backups are cleaned up for you.
 
-**Already on 26.4.1, but still on your old world?** Then your server is new, but your map isn't: land explored in an older version doesn't get the new biomes by itself. ChunkRefresh **updates your map to match your version**. Only want to refresh the map? Set `update-paper: false` in `plugins/ChunkRefresh/config.yml`, and your Paper version stays as it is.
+**Already on 26.4.1, but still on your old world?** Then your server is new, but your map isn't: land explored in an older version doesn't get the new biomes by itself. ChunkRefresh **updates your map to match your version**. Press **Keep** when it asks which Paper version you want, and your version stays as it is.
 
 **How to use it:**
 
 1. [Download it](https://github.com/Dayto-G/ChunkRefresh/releases/latest) (the `.jar` file), put it in your `plugins` folder and restart the server.
 2. Type `/chunkrefresh preview`, and when it is done `/chunkrefresh map`. A big map appears in front of you.
 3. Pick a level and press **CHOOSE**. Not sure? Take **Balanced**.
-4. Press **Yes, restart now**. Players get a 30 second warning, and the server does the rest by itself. When you are back, the chat tells you whether it worked. Done!
+4. Choose your Paper version: keep the one you have, or update. The newest stable version is marked as recommended.
+5. Press **Yes, restart now**. Players get a 30 second warning, and the server does the rest by itself. When you are back, the chat tells you whether it worked. Done!
 
 **Not happy with it?** Type `/chunkrefresh undo` and press **Undo and restart now**.
 
@@ -53,8 +54,10 @@ For server operators, or anyone with the permission `chunkrefresh.use`. In the c
 | See my protected places (the keep list) | `/chunkrefresh keep list` |
 | Stop protecting number 2 on that list | `/chunkrefresh unkeep 2` |
 | **Update** (the server restarts by itself) | |
-| Choose a level without the map | `/chunkrefresh confirm balanced` (or `careful`, `fresh`) |
-| Same, but wait until I restart the server myself | `/chunkrefresh confirm balanced later` |
+| Choose a level without the map. It then asks which Paper version you want | `/chunkrefresh confirm balanced` (or `careful`, `fresh`) |
+| Only refresh the map, and keep my Paper version | `/chunkrefresh confirm balanced keep-version` |
+| Go to a Paper version that I choose | `/chunkrefresh confirm balanced 26.4.1` |
+| Wait until I restart the server myself | `/chunkrefresh confirm balanced keep-version later` |
 | Stop it, also during the countdown | `/chunkrefresh cancel` |
 | **Go back** (what players did since is lost!) | |
 | Undo the last update. It explains first, then asks | `/chunkrefresh undo` |
@@ -117,7 +120,8 @@ The legend in the corner of the map explains the colors that are on it. The outl
 - **Not everything can be recognised.** Minecraft does not save who placed a block. Protect tunnels, builds made only of natural blocks (dirt, stone, logs), and things you added inside a village or another structure.
 - **Loot chests** in structures do not keep land, and what you stored in them is lost.
 - **Only the overworld** gets new land.
-- **Unfinished Paper versions** (beta) are only installed if you agree. The plugin asks.
+- **You choose the Paper version** each time: keep yours, take the newest stable one, or pick another newer one. An older version is not possible, because that can break your world. To go back, use `/chunkrefresh undo`.
+- **Unfinished Paper versions** (alpha and beta) are marked, and you get a warning before one is installed.
 - **Other plugins are not updated.** Check that they support the new version.
 - **Backups** are as big as your server folder. The newest 2 stay, and older ones are deleted once an update has worked. Lock the ones that you always want to keep.
 - **After a server restart**, run the preview again before you choose.
@@ -176,7 +180,9 @@ Change these in `plugins/ChunkRefresh/config.yml`. The preview then also shows a
 | `placed-blocks-buffer-chunks` | 1 | Chunks that also stay around placed blocks |
 | `keep-entities` | true | Keep pets, named mobs and decorations |
 
-`allow-unstable: true` always accepts unfinished Paper versions. To accept one only once, use `/chunkrefresh confirm balanced unstable`.
+`allow-unstable: true` skips the extra warning in the chat when you choose an unfinished Paper version. To accept one only once, use `/chunkrefresh confirm balanced 26.4.1 unstable`.
+
+`target-version` from older versions of ChunkRefresh is no longer used. You can delete that line.
 
 </details>
 
@@ -208,6 +214,7 @@ Each update and each undo makes a backup. Once an update has worked and the serv
 - **Locked backups always stay**, and do not count as one of the 2. You cannot delete one before you unlock it.
 - **Backups made before version 1.9.0 start locked**, so nothing that you already have disappears. Don't need one any more? Unlock it, then delete it.
 - **The backup of your last update** is never deleted by itself, so you can always undo that.
+- **You get a reminder** after an update if you still have locked backups, with how much room they take.
 - **Leave room for one more.** The new backup is made before an old one goes.
 
 To keep another number, change `keep-backups` in `plugins/ChunkRefresh/config.yml`. With `0`, no backup is ever deleted by itself. If you used an older version, that line is not in your file yet: add `keep-backups: 2` yourself. Without it, 2 is used.
@@ -226,7 +233,7 @@ In `config.yml` you can change the warning time (`restart-countdown-seconds`). W
 <details>
 <summary><b>Docker and server panels</b></summary>
 
-If Docker or a panel chooses the Paper version, change it there and set `update-paper: false` in `config.yml`. The plugin then only removes chunks. For an undo, put the old version back there too.
+If Docker or a panel chooses the Paper version, change it there and set `update-paper: false` in `config.yml`. The plugin then does not ask for a version, and only removes chunks. For an undo, put the old version back there too.
 
 </details>
 

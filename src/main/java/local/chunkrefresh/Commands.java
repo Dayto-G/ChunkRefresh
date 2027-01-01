@@ -64,7 +64,8 @@ final class Commands implements BasicCommand {
             case "confirm" -> {
                 PreviewCommand.Last last = previews.last();
                 Collection<Level> levels = last == null || !last.canConfirm() ? Level.STANDARD : last.plans().keySet();
-                yield count == 1 ? levels.stream().map(Level::toString).toList() : ConfirmCommand.AGREED;
+                yield count == 1 ? levels.stream().map(Level::toString).toList()
+                    : Stream.concat(Stream.of(PaperVersions.KEEP), ConfirmCommand.AGREED.stream()).toList();
             }
             case "undo" -> count == 1 ? List.of("list", "confirm") : count == 2 ? List.of("confirm") : count == 3 ? List.of("later") : List.of();
             case "backups" -> count == 1 ? List.of("delete", "lock", "unlock") : List.of();
@@ -96,9 +97,11 @@ final class Commands implements BasicCommand {
             case "confirm" -> {
                 Set<String> agreed = new HashSet<>();
                 words.stream().skip(1).forEach(w -> agreed.add(lower(w)));
+                String version = agreed.stream().filter(Commands::isVersionChoice).findFirst().orElse(null);
+                agreed.remove(version);
                 if (!ConfirmCommand.AGREED.containsAll(agreed)) return false;
                 plugin.reloadConfig();   // someone may just have changed allow-unstable
-                plugin.background(to, () -> confirm.confirm(to, count == 0 ? null : lower(words.getFirst()), agreed));
+                plugin.background(to, () -> confirm.confirm(to, count == 0 ? null : lower(words.getFirst()), version, agreed));
             }
             case "cancel" -> {
                 if (count != 0) return false;
@@ -242,6 +245,8 @@ final class Commands implements BasicCommand {
         return !words.isEmpty() && Level.STANDARD.stream().anyMatch(l -> l.toString().equalsIgnoreCase(words.getFirst()));
     }
 
+    private static boolean isVersionChoice(String word) { return word.equals(PaperVersions.KEEP) || PaperChoice.isVersion(word); }
+
     private static String lower(String s) { return s.toLowerCase(Locale.ROOT); }
 
     private static void help(CommandSender to) {
@@ -253,7 +258,8 @@ final class Commands implements BasicCommand {
         to.sendMessage("/chunkrefresh keep <radius> [x z] - always keep an area, by default around you");
         to.sendMessage("/chunkrefresh keep list - show those areas");
         to.sendMessage("/chunkrefresh unkeep <number> - take one off the list");
-        to.sendMessage("/chunkrefresh confirm <level> [unstable] [painted] [later] - restart the server and do it. "
+        to.sendMessage("/chunkrefresh confirm <level> - first asks which Paper version you want, then restarts the server and does it");
+        to.sendMessage("/chunkrefresh confirm <level> <version | keep-version> [unstable] [painted] [later] - the same in one go. "
             + "\"later\" waits for the next restart, \"unstable\" also accepts an unfinished Paper version, \"painted\" also removes builds you painted over");
         to.sendMessage("/chunkrefresh cancel - call it off");
         to.sendMessage("/chunkrefresh undo - go back to how the server was before the last update. Explains first, and asks you to confirm");

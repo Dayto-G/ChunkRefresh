@@ -73,8 +73,7 @@ final class PreviewCommand {
         });
     }
 
-    private void preview(CommandSender to, Path world, List<SpawnFinder.Spot> spots, double radius, Level level)
-        throws IOException, InterruptedException {
+    private void preview(CommandSender to, Path world, List<SpawnFinder.Spot> spots, double radius, Level level) throws IOException {
         forget();
         if (!world.toRealPath().startsWith(ChunkRefresh.serverFolder().toRealPath()))
             throw new IOException("the world is outside the server folder, so a backup would miss it: " + world);
@@ -106,10 +105,10 @@ final class PreviewCommand {
             plans.put(l, Plan.preview(world, centers, radius, rules, backups));
         });
         Set<Long> saved = drawLevels(report, dim, selections, terrain);
-        String problem = reportPaper(report, backups);
+        reportPaper(report, backups);
         last = new Last(dim, new MapScreen.Scan(selections, saved, terrain), plans);
         refreshMaps();
-        report.next(List.copyOf(plans.keySet()), problem);
+        report.next(List.copyOf(plans.keySet()));
         report.lines().forEach(to::sendMessage);
     }
 
@@ -173,23 +172,12 @@ final class PreviewCommand {
         return saved;
     }
 
-    /** @return why the update cannot be confirmed yet, or null. The maps are useful anyway, and confirm looks again */
-    private String reportPaper(PreviewReport report, Path backups) throws IOException, InterruptedException {
-        String problem = null;
-        PaperBuild build = null;
-        try {
-            PaperChoice paper = PaperChoice.of(plugin);
-            build = paper.build();
-            if (paper.needsConsent(plugin)) problem = "Paper " + build.version() + " is not stable yet (" + build.channel() + "). Best is to wait.";
-        } catch (IOException e) {
-            problem = Notices.reason(e);
-        }
-        Path server = ChunkRefresh.serverFolder();
+    private void reportPaper(PreviewReport report, Path backups) throws IOException {
         List<String> otherPlugins = Arrays.stream(plugin.getServer().getPluginManager().getPlugins())
             .filter(p -> p != plugin).map(Plugin::getName).toList();
-        report.paper(build == null ? null : build.label(), build == null ? null : build.version(), otherPlugins,
-            Backups.gigabytes(Backups.folderSize(server, backups)) + " to " + server.relativize(backups));
-        return problem;
+        report.paper(plugin.getServer().getMinecraftVersion(), PaperChoice.allowed(plugin), otherPlugins);
+        Path server = ChunkRefresh.serverFolder();
+        report.backup(Backups.gigabytes(Backups.folderSize(server, backups)) + " to " + server.relativize(backups));
     }
 
     /** @param at the {x, z} to look at, or null for where the player is */

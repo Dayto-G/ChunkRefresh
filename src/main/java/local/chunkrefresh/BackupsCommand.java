@@ -145,10 +145,22 @@ final class BackupsCommand implements Listener {
                 Backups.delete(b.folder(), Backups.unfinishedNote(plugin.getDataPath()));
                 tellOperators("Deleted an old backup to save room: " + b.describe() + " (" + size + ")");
             }
+            remindOfLocked(known.all().stream().filter(Backups.Backup::locked).toList());
         });
     }
 
+    /** Locked backups never go by themselves, so without this people can forget how much room they take. */
+    private void remindOfLocked(List<Backups.Backup> locked) throws IOException {
+        if (locked.isEmpty()) return;
+        long size = 0;
+        for (Backups.Backup b : locked) size += Backups.folderSize(b.folder(), null);
+        tellOperators("You still have " + locked.size() + (locked.size() == 1 ? " locked backup (" : " locked backups (")
+            + Backups.gigabytes(size) + "). To see or delete them: " + COMMAND);
+    }
+
+    /** Right after a restart nobody is in the game yet, so those who join later hear it too. */
     private void tellOperators(String text) {
+        plugin.notices().add(text);
         plugin.getServer().getScheduler().runTask(plugin, () -> plugin.getServer().broadcast(Component.text(text, NamedTextColor.GRAY), "chunkrefresh.use"));
     }
 }

@@ -1,11 +1,13 @@
-**Old backups no longer fill up your disk.** Once an update has worked, only the newest 2 backups stay. Before you update, the chat names the ones that will go, with a button to keep them.
+**You now choose which Paper version you get.** After you pick a level, on the map or in the chat, ChunkRefresh asks:
 
-- **`/chunkrefresh backups`** shows every backup with its date, Minecraft version and size.
-- **`/chunkrefresh backups delete 2`** deletes number 2 on that list. It asks first.
-- **`/chunkrefresh backups lock 2`** makes sure that it is never deleted. `unlock` allows it again.
+- **Keep my version:** only the map is refreshed.
+- **The newest stable version:** recommended. It is found automatically, so you no longer have to change a setting when a new version comes out.
+- **Another newer version:** unfinished ones (alpha and beta) are marked, and you get a warning first.
 
-**The backups you already have are safe.** They start locked, so they stay until you unlock them. Time alone never deletes a backup, and you can always undo your last update.
+In one go, such as from the console: `/chunkrefresh confirm balanced keep-version` or `/chunkrefresh confirm balanced 26.4.1`.
 
-To keep more or fewer, add `keep-backups: 3` to `plugins/ChunkRefresh/config.yml`, or `keep-backups: 0` to never delete any by itself.
+**A reminder about locked backups.** After an update, operators see how many locked backups there still are and how much room they take. They also see which old backup was deleted, even if they join later.
+
+**Good to know:** the setting `target-version` is no longer used. If Docker or a server panel chooses your Paper version, keep `update-paper: false`. Then nothing is asked.
 
 To install this version, stop the server, replace the JAR in `plugins/` and start it again. Needs Paper 26.3 or newer, Java 25, and Linux.

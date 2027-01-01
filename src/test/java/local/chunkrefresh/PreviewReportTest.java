@@ -16,8 +16,9 @@ final class PreviewReportTest {
         r.places(500, List.of("550, 690 (where you stand)"));
         for (Level l : Level.STANDARD) r.level(new PreviewReport.Outcome(l, 12345, 678, Map.of(PreviewMap.Kind.NEAR, 678), "plugins/ChunkRefresh/preview-" + l + ".png"));
         r.maps("plugins/ChunkRefresh");
-        r.paper("Paper 26.4.1 build 93 (BETA)", "26.4.1", List.of("Spawnerino"), "0.3 GB to update-backups");
-        r.next(Level.STANDARD, "Paper 26.4.1 is not stable yet (BETA). Best is to wait.");
+        r.paper("26.3", true, List.of("Spawnerino"));
+        r.backup("0.3 GB to update-backups");
+        r.next(Level.STANDARD);
         return r.lines();
     }
 

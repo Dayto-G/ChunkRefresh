@@ -40,11 +40,11 @@ placed-blocks-buffer-chunks: 1
 # chest boats and storage minecarts.
 keep-entities: true
 
-# false: only remove chunks, do not touch the Paper jar.
+# true: each time you choose a level, the plugin asks which Paper version you want. You can also keep the one you have.
+# false: never ask and never change Paper. Use this if Docker or a server panel chooses the version.
 update-paper: true
-target-version: "26.4.1"
 
-# Accept a Paper build that PaperMC does not mark STABLE.
+# Do not ask again before installing an unfinished (beta) Paper version that you chose.
 allow-unstable: false
 
 # Where the full server backup goes. A relative path is inside the server folder.

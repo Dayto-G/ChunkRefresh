@@ -1,5 +1,6 @@
 package local.chunkrefresh;
 
+import io.papermc.paper.ServerBuildInfo;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -48,7 +49,7 @@ public final class ChunkRefresh extends JavaPlugin {
                 return terrain;
             }
 
-            @Override public void choose(Player player, Level level) { confirm.askIfSure(player, level); }
+            @Override public void choose(Player player, Level level) { confirm.askOnMap(player, level); }
         });
         notices = new Notices(this, getDataPath(), getServer().getMinecraftVersion());
         getServer().getPluginManager().registerEvents(notices, this);
@@ -63,6 +64,8 @@ public final class ChunkRefresh extends JavaPlugin {
     Painting painting() { return painting; }
 
     MapWall walls() { return walls; }
+
+    Notices notices() { return notices; }
 
     Countdown countdown() { return countdown; }
 
@@ -98,6 +101,9 @@ public final class ChunkRefresh extends JavaPlugin {
             throw new IOException("cannot tell which jar starts this server. Set update-paper to false and replace the jar yourself.");
         return server.relativize(jar).toString();
     }
+
+    /** The build number of the Paper that runs now, or 0 if it has none. */
+    static int runningBuild() { return ServerBuildInfo.buildInfo().buildNumber().orElse(0); }
 
     interface Job { void run() throws IOException, InterruptedException; }
 

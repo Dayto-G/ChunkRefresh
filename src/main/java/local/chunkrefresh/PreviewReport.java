@@ -21,7 +21,7 @@ final class PreviewReport {
     record Outcome(Level level, long removed, long stay, Map<PreviewMap.Kind, Integer> why, String map) {}
 
     private static final int MOST_PLACES = 3;
-    private static final TextColor QUIET = NamedTextColor.GRAY, TITLE = NamedTextColor.GOLD, WARN = NamedTextColor.YELLOW;
+    private static final TextColor QUIET = NamedTextColor.GRAY, TITLE = NamedTextColor.GOLD;
 
     private final boolean hover;
     private final List<Component> lines = new ArrayList<>();
@@ -86,27 +86,27 @@ final class PreviewReport {
                 .hoverEvent(HoverEvent.showText(Component.text("Opens a big map in front of you. It changes nothing", QUIET)))));
     }
 
-    void paper(String label, String minecraft, List<String> plugins, String backup) {
-        if (label != null) {
-            lines.add(Component.text("Installs: ", QUIET).append(Component.text(label, NamedTextColor.WHITE)));
-            if (!plugins.isEmpty()) {
-                Component check = Component.text("  Check that your " + plugins.size() + " other plugins support " + minecraft, QUIET);
-                lines.add(hover ? details(check, plugins) : check.append(Component.text(": " + String.join(", ", plugins))));
-            }
-        }
+    /** @param plugins the other plugins, which may not support another version */
+    void paper(String running, boolean canChange, List<String> plugins) {
+        lines.add(Component.text("Paper: ", QUIET).append(Component.text("you have " + running, NamedTextColor.WHITE))
+            .append(Component.text(canChange ? ". Keep it or update? That is asked next" : ", and it stays (update-paper is false)", QUIET)));
+        if (!canChange || plugins.isEmpty()) return;
+        Component check = Component.text("  If you update, check your " + plugins.size() + " other plugins", QUIET);
+        lines.add(hover ? details(check, plugins) : check.append(Component.text(": " + String.join(", ", plugins))));
+    }
+
+    void backup(String backup) {
         lines.add(Component.text("Backup first: ", QUIET).append(Component.text(backup, NamedTextColor.WHITE)));
     }
 
-    /** @param problem why it cannot be confirmed yet, or null */
-    void next(List<Level> levels, String problem) {
+    void next(List<Level> levels) {
         lines.add(Component.empty());
-        if (problem != null) lines.add(Component.text("Not yet: ", WARN, TextDecoration.BOLD).append(plain(problem, WARN)));
         Component choose = Component.text("Choose: ", QUIET);
         if (hover) {
             for (Level l : levels) {
                 String name = l.name().charAt(0) + l.toString().substring(1);
                 choose = choose.append(button(name, "/chunkrefresh confirm " + l,
-                    "Puts the command in your chat. Once you send it, the update is planned", l.chatColor)).append(Component.space());
+                    "Puts the command in your chat. Nothing happens until you send it", l.chatColor)).append(Component.space());
             }
         } else {
             choose = choose.append(Component.text("/chunkrefresh confirm "

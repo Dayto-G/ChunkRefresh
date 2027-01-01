@@ -1,7 +1,6 @@
 package local.chunkrefresh;
 
 import java.io.IOException;
-import org.bukkit.configuration.file.FileConfiguration;
 
 /**
  * What an update installs.
@@ -10,16 +9,34 @@ import org.bukkit.configuration.file.FileConfiguration;
  * @param jar   the jar that starts the server, which the build replaces
  */
 record PaperChoice(PaperBuild build, String jar) {
-    /** Fails with what the server owner has to know if there is no version to install. */
-    static PaperChoice of(ChunkRefresh plugin) throws IOException, InterruptedException {
-        FileConfiguration config = plugin.getConfig();
-        if (!config.getBoolean("update-paper", true)) return new PaperChoice(null, "");
-        String target = config.getString("target-version", ""), running = plugin.getServer().getMinecraftVersion();
-        if (!target.matches("\\d+(\\.\\d+)+")) throw new IOException("target-version in config.yml must look like 26.4.1.");
-        if (compareVersions(target, running) < 0) throw new IOException("a world cannot go back from " + running + " to " + target + ".");
+    /** Whether the server owner lets this plugin update Paper. If not, there is nothing to choose. */
+    static boolean allowed(ChunkRefresh plugin) { return plugin.getConfig().getBoolean("update-paper", true); }
+
+    /**
+     * Fails with what the server owner has to know if that version cannot be installed.
+     *
+     * @param version such as 26.4.1, or {@link PaperVersions#KEEP}
+     */
+    static PaperChoice of(ChunkRefresh plugin, String version) throws IOException, InterruptedException {
+        if (version.equals(PaperVersions.KEEP)) return new PaperChoice(null, "");
+        if (!allowed(plugin)) throw new IOException("update-paper is false in config.yml, so the version cannot be changed here.");
+        String running = plugin.getServer().getMinecraftVersion();
+        if (compareVersions(version, running) < 0) throw new IOException("a world cannot go back from " + running + " to " + version + ".");
         String jar = ChunkRefresh.runningJar(ChunkRefresh.serverFolder());
-        return new PaperChoice(PaperBuild.newest(target, userAgent(plugin)), jar);
+        PaperBuild build = PaperBuild.newest(version, userAgent(plugin));
+        if (build == null) throw new IOException("there is no Paper " + version + ".");
+        if (!isNewer(build, running, ChunkRefresh.runningBuild()))
+            throw new IOException("this server already has the newest Paper " + version + ". To only refresh the map, use "
+                + PaperVersions.KEEP + " instead of " + version + ".");
+        return new PaperChoice(build, jar);
     }
+
+    static boolean isNewer(PaperBuild build, String running, int runningBuild) {
+        int c = compareVersions(build.version(), running);
+        return c > 0 || c == 0 && build.id() > runningBuild;
+    }
+
+    static boolean isVersion(String word) { return word.matches("\\d{1,9}(\\.\\d{1,9})+"); }
 
     /** Whether someone has to agree first, because PaperMC does not call this version stable. */
     boolean needsConsent(ChunkRefresh plugin) { return build != null && !build.stable() && !plugin.getConfig().getBoolean("allow-unstable", false); }
@@ -31,7 +48,7 @@ record PaperChoice(PaperBuild build, String jar) {
         return plan.withPaper(build, jar, name);
     }
 
-    private static String userAgent(ChunkRefresh plugin) { return plugin.getConfig().getString("user-agent", "ChunkRefresh/1.0"); }
+    static String userAgent(ChunkRefresh plugin) { return plugin.getConfig().getString("user-agent", "ChunkRefresh/1.0"); }
 
     static int compareVersions(String a, String b) {
         String[] x = a.split("\\."), y = b.split("\\.");
